@@ -11,6 +11,7 @@ interface CaptionFeedProps {
   onTapWord: (captionId: string, word: string) => void;
   onDeleteCaption: (captionId: string) => void;
   onShowReply: (text: string) => void;
+  topSlot?: React.ReactNode;
 }
 
 interface ContextMenuState {
@@ -40,6 +41,7 @@ export function CaptionFeed({
   onTapWord,
   onDeleteCaption,
   onShowReply,
+  topSlot,
 }: CaptionFeedProps) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -131,6 +133,7 @@ export function CaptionFeed({
         aria-live="polite"
         aria-relevant="additions text"
       >
+        {topSlot}
         {!hasLiveContent ? (
           <div className="empty-state">
             <h2 className="empty-state-title">Ready to caption</h2>

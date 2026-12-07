@@ -22,6 +22,7 @@ import {
   vibrateNameAlert,
   vibrateNewCaption,
 } from '../lib/device';
+import { formatCaptionSentence } from '../lib/sentenceFormatter';
 import {
   applyWordFixes,
   clearAllPhoneData,
@@ -148,13 +149,15 @@ export function ReaderPage() {
     (rawText: string, finalLang: SpeechLang) => {
       setLocalInterim('');
       const fixedText = applyWordFixes(rawText, wordFixesRef.current);
-      const matchedName = triggerNameAlertIfMatched(fixedText);
+      const formattedText = formatCaptionSentence(fixedText);
+      if (!formattedText) return;
+      const matchedName = triggerNameAlertIfMatched(formattedText);
       const item: CaptionItem = {
         id: makeLocalId('local'),
         senderName: 'Nearby',
         isLocal: true,
         nameAlertMatched: matchedName,
-        text: fixedText,
+        text: formattedText,
         lang: finalLang,
         createdAt: new Date().toISOString(),
       };
@@ -486,53 +489,6 @@ export function ReaderPage() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        {(speech.error || !speechSupported || nameAlertBanner) && (
-          <div className="alert-stack">
-            {nameAlertBanner && (
-              <div
-                className="alert-banner alert-banner--name"
-                role="status"
-                aria-live="assertive"
-              >
-                <span>Someone said your name</span>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={() => setNameAlertBanner(false)}
-                >
-                  OK
-                </button>
-              </div>
-            )}
-
-            <IosPwaBanner
-              forceShow={Boolean(speech.error?.isStandaloneIosHint)}
-            />
-
-            {!speechSupported && (
-              <div className="alert-banner alert-banner--warn" role="alert">
-                <span>
-                  Voice captions are unsupported in this browser. Tap Type to
-                  show text, or open in Safari/Chrome.
-                </span>
-              </div>
-            )}
-
-            {speech.error && (
-              <div className="alert-banner alert-banner--error" role="alert">
-                <span>{speech.error.message}</span>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={speech.clearError}
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
         <CaptionFeed
           captions={captions}
           localInterim={pausedForSpeaker ? '' : localInterim}
@@ -542,6 +498,57 @@ export function ReaderPage() {
           onTapWord={handleOpenWordFix}
           onDeleteCaption={handleDeleteCaption}
           onShowReply={(text) => setShownText(text)}
+          topSlot={
+            speech.error || !speechSupported || nameAlertBanner ? (
+              <div className="alert-stack">
+                {nameAlertBanner && (
+                  <div
+                    className="alert-banner alert-banner--name"
+                    role="status"
+                    aria-live="assertive"
+                  >
+                    <span>Someone said your name</span>
+                    <button
+                      type="button"
+                      className="btn-chip"
+                      onClick={() => setNameAlertBanner(false)}
+                    >
+                      OK
+                    </button>
+                  </div>
+                )}
+
+                <IosPwaBanner
+                  forceShow={Boolean(speech.error?.isStandaloneIosHint)}
+                />
+
+                {!speechSupported && (
+                  <div className="alert-banner alert-banner--warn" role="alert">
+                    <span>
+                      Voice captions are unsupported in this browser. Tap Type
+                      to show text, or open in Safari/Chrome.
+                    </span>
+                  </div>
+                )}
+
+                {speech.error && (
+                  <div
+                    className="alert-banner alert-banner--error"
+                    role="alert"
+                  >
+                    <span>{speech.error.message}</span>
+                    <button
+                      type="button"
+                      className="btn-chip"
+                      onClick={speech.clearError}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null
+          }
         />
 
         <div className="bottom-dock">

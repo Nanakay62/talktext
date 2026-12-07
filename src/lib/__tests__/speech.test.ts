@@ -194,4 +194,45 @@ describe('SpeechController', () => {
     expect(ctrl.isListeningWanted()).toBe(false);
     ctrl.dispose();
   });
+
+  it('retries transient audio-capture errors before surfacing fatal error', () => {
+    const instances: FakeRecognition[] = [];
+    const errors: Array<string | null> = [];
+    const states: string[] = [];
+
+    const ctrl = new SpeechController({
+      createRecognition: () => {
+        const rec = new FakeRecognition();
+        instances.push(rec);
+        return rec;
+      },
+      onError: (e) => errors.push(e ? e.code : null),
+      onStateChange: (s) => states.push(s),
+    });
+
+    ctrl.start();
+    // Transient audio-capture errors retry silently without stopping (< 3 consecutive)
+    instances[0]!.emitError('audio-capture');
+    instances[0]!.emitError('audio-capture');
+    instances[0]!.emitEnd();
+    expect(errors.filter(Boolean)).toEqual([]);
+    expect(ctrl.isListeningWanted()).toBe(true);
+
+    vi.advanceTimersByTime(1000);
+    expect(instances.length).toBe(2);
+
+    // Receiving a speech result resets the consecutive error counter back to 0
+    instances[1]!.emitResult('hello', true);
+    instances[1]!.emitError('audio-capture');
+    instances[1]!.emitError('audio-capture');
+    expect(ctrl.isListeningWanted()).toBe(true);
+    expect(errors.filter(Boolean)).toEqual([]);
+
+    // Third consecutive audio-capture stops listening and emits error
+    instances[1]!.emitError('audio-capture');
+    expect(states[states.length - 1]).toBe('error');
+    expect(ctrl.isListeningWanted()).toBe(false);
+    expect(errors).toContain('audio-capture');
+    ctrl.dispose();
+  });
 });

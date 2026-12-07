@@ -27,6 +27,8 @@ export type SpeakerPhase =
   | 'removed'
   | 'room_ended';
 
+export type TurnClaimStatus = 'granted' | 'busy' | 'error';
+
 export interface SpeakerMessage {
   id: number;
   text: string;
@@ -52,10 +54,13 @@ export function useSpeakerRoom() {
   const coordinatorRef = useRef(new TurnCoordinator());
   const broadcastChannelRef = useRef<RealtimeChannel | null>(null);
   const broadcastReadyRef = useRef(false);
+  const fallbackLeaseActiveRef = useRef(false);
   const lastMessageIdRef = useRef(0);
   const seenDbIdsRef = useRef(new Set<number>());
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = userId;
+  const displayNameRef = useRef('');
+  displayNameRef.current = displayName;
 
   const appendMessageRow = useCallback((row: MessageRow) => {
     if (seenDbIdsRef.current.has(row.id)) return;
@@ -85,6 +90,7 @@ export function useSpeakerRoom() {
     }
     broadcastChannelRef.current = null;
     broadcastReadyRef.current = false;
+    fallbackLeaseActiveRef.current = false;
     coordinatorRef.current.clearTurn();
     setActiveTurn(null);
     setConnectionState('idle');
@@ -206,7 +212,13 @@ export function useSpeakerRoom() {
           setPhase('room_ended');
           return;
         }
-        setActiveTurn(coordinatorRef.current.syncFromRoom(room));
+        if (
+          room.active_speaker_id ||
+          !fallbackLeaseActiveRef.current ||
+          !coordinatorRef.current.getActiveTurn(Date.now())
+        ) {
+          setActiveTurn(coordinatorRef.current.syncFromRoom(room));
+        }
         for (const row of missed) {
           appendMessageRow(row);
         }
@@ -251,7 +263,13 @@ export function useSpeakerRoom() {
             (payload) => {
               if (disposed) return;
               const updatedRoom = payload.new as Room;
-              setActiveTurn(coordinatorRef.current.syncFromRoom(updatedRoom));
+              if (
+                updatedRoom.active_speaker_id ||
+                !fallbackLeaseActiveRef.current ||
+                !coordinatorRef.current.getActiveTurn(Date.now())
+              ) {
+                setActiveTurn(coordinatorRef.current.syncFromRoom(updatedRoom));
+              }
             }
           )
           .on(
@@ -291,9 +309,48 @@ export function useSpeakerRoom() {
             void fetchRoom(roomId)
               .then((fresh) => {
                 if (disposed || !fresh) return;
-                setActiveTurn(coordinatorRef.current.syncFromRoom(fresh));
+                if (
+                  fresh.active_speaker_id ||
+                  !fallbackLeaseActiveRef.current ||
+                  !coordinatorRef.current.getActiveTurn(Date.now())
+                ) {
+                  setActiveTurn(coordinatorRef.current.syncFromRoom(fresh));
+                }
               })
               .catch(() => {});
+          })
+          .on('broadcast', { event: 'turn_fallback' }, ({ payload }) => {
+            if (disposed || !payload) return;
+            const active = Boolean(payload.active);
+            const speakerId =
+              typeof payload.speakerId === 'string' ? payload.speakerId : '';
+            const speakerName =
+              typeof payload.speakerName === 'string'
+                ? payload.speakerName
+                : 'Speaker';
+            const expiresAt =
+              typeof payload.expiresAt === 'string'
+                ? payload.expiresAt
+                : new Date(Date.now() + 15_000).toISOString();
+
+            if (!active) {
+              const cur = coordinatorRef.current.getActiveTurn();
+              if (!speakerId || cur?.speakerId === speakerId) {
+                fallbackLeaseActiveRef.current = false;
+                coordinatorRef.current.clearTurn();
+                setActiveTurn(null);
+              }
+              return;
+            }
+
+            if (speakerId) {
+              const synced = coordinatorRef.current.setTurn(
+                speakerId,
+                speakerName,
+                expiresAt
+              );
+              setActiveTurn(synced);
+            }
           })
           .subscribe((status) => {
             if (disposed) return;
@@ -375,13 +432,14 @@ export function useSpeakerRoom() {
     }
   }, []);
 
-  const claimMyTurn = useCallback(async (): Promise<boolean> => {
-    if (!roomId || isClaimingTurn) return false;
+  const claimMyTurn = useCallback(async (): Promise<TurnClaimStatus> => {
+    if (!roomId || isClaimingTurn) return 'busy';
     setIsClaimingTurn(true);
     setError(null);
     try {
       const res = await claimTurn(roomId);
       if (res.activeSpeakerId && res.activeSpeakerName) {
+        fallbackLeaseActiveRef.current = false;
         const synced = coordinatorRef.current.setTurn(
           res.activeSpeakerId,
           res.activeSpeakerName,
@@ -399,10 +457,40 @@ export function useSpeakerRoom() {
           payload: { activeSpeakerId: res.activeSpeakerId },
         });
       }
-      return res.granted;
+      return res.granted ? 'granted' : 'busy';
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start turn.');
-      return false;
+      const msg = err instanceof Error ? err.message : 'Could not start turn.';
+      if (/ambiguous/i.test(msg) && userIdRef.current) {
+        const current = coordinatorRef.current.getActiveTurn(Date.now());
+        if (current && current.speakerId !== userIdRef.current) {
+          setActiveTurn(current);
+          return 'busy';
+        }
+        const expiresAt = new Date(Date.now() + 15_000).toISOString();
+        const myName = displayNameRef.current || 'Speaker';
+        fallbackLeaseActiveRef.current = true;
+        const synced = coordinatorRef.current.setTurn(
+          userIdRef.current,
+          myName,
+          expiresAt
+        );
+        setActiveTurn(synced);
+        if (broadcastChannelRef.current && broadcastReadyRef.current) {
+          void broadcastChannelRef.current.send({
+            type: 'broadcast',
+            event: 'turn_fallback',
+            payload: {
+              active: true,
+              speakerId: userIdRef.current,
+              speakerName: myName,
+              expiresAt,
+            },
+          });
+        }
+        return 'granted';
+      }
+      setError(msg);
+      return 'error';
     } finally {
       setIsClaimingTurn(false);
     }
@@ -410,13 +498,55 @@ export function useSpeakerRoom() {
 
   const renewMyTurn = useCallback(async (): Promise<boolean> => {
     if (!roomId) return false;
+    if (fallbackLeaseActiveRef.current && userIdRef.current) {
+      const expiresAt = new Date(Date.now() + 15_000).toISOString();
+      const myName = displayNameRef.current || 'Speaker';
+      const synced = coordinatorRef.current.setTurn(
+        userIdRef.current,
+        myName,
+        expiresAt
+      );
+      setActiveTurn(synced);
+      if (broadcastChannelRef.current && broadcastReadyRef.current) {
+        void broadcastChannelRef.current.send({
+          type: 'broadcast',
+          event: 'turn_fallback',
+          payload: {
+            active: true,
+            speakerId: userIdRef.current,
+            speakerName: myName,
+            expiresAt,
+          },
+        });
+      }
+      return true;
+    }
     return renewTurn(roomId);
   }, [roomId]);
 
   const releaseMyTurn = useCallback(async () => {
     if (!roomId) return;
+    const wasFallback = fallbackLeaseActiveRef.current;
+    fallbackLeaseActiveRef.current = false;
     coordinatorRef.current.clearTurn();
     setActiveTurn(null);
+    if (wasFallback) {
+      if (
+        broadcastChannelRef.current &&
+        broadcastReadyRef.current &&
+        userIdRef.current
+      ) {
+        void broadcastChannelRef.current.send({
+          type: 'broadcast',
+          event: 'turn_fallback',
+          payload: {
+            active: false,
+            speakerId: userIdRef.current,
+          },
+        });
+      }
+      return;
+    }
     try {
       await releaseTurn(roomId);
       if (broadcastChannelRef.current && broadcastReadyRef.current) {
@@ -465,7 +595,19 @@ export function useSpeakerRoom() {
       userIdRef.current &&
       activeTurn?.speakerId === userIdRef.current
     ) {
-      void releaseTurn(roomId).catch(() => {});
+      if (
+        fallbackLeaseActiveRef.current &&
+        broadcastChannelRef.current &&
+        broadcastReadyRef.current
+      ) {
+        void broadcastChannelRef.current.send({
+          type: 'broadcast',
+          event: 'turn_fallback',
+          payload: { active: false, speakerId: userIdRef.current },
+        });
+      } else {
+        void releaseTurn(roomId).catch(() => {});
+      }
     }
     teardownAndClearRoom();
     setRoomId(null);

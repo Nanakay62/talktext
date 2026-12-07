@@ -46,9 +46,10 @@ export function mapSpeechError(code: string): SpeechErrorInfo {
     case 'audio-capture':
       return {
         code,
-        message:
-          'No working microphone was detected on this device. You can still type below.',
-        fatal: true,
+        message: isIOS()
+          ? 'The microphone was briefly busy or interrupted on this iPhone. Tap Resume to listen again, or type below.'
+          : 'No working microphone was detected on this device. You can still type below.',
+        fatal: false,
         isStandaloneIosHint: false,
       };
     case 'network':
@@ -249,10 +250,11 @@ export class SpeechController {
         this.restartCount += 1;
         this.onRestartCount?.(this.restartCount);
         this.onStateChange?.('restarting');
+        const baseDelay = isIOS() ? 420 : 180;
         const delay =
           this.consecutiveErrors > 0
-            ? Math.min(2000, 400 * 2 ** (this.consecutiveErrors - 1))
-            : 150;
+            ? Math.min(2400, 450 * 2 ** (this.consecutiveErrors - 1))
+            : baseDelay;
         this.scheduleRestart(delay);
       } else {
         this.emitInterimImmediate('');
@@ -307,6 +309,11 @@ export class SpeechController {
       }
     }
 
+    if (finalParts.length > 0 || interimParts.length > 0) {
+      this.consecutiveErrors = 0;
+      this.onError?.(null);
+    }
+
     if (finalParts.length > 0) {
       const combinedFinal = finalParts.join(' ').replace(/\s+/g, ' ').trim();
       if (combinedFinal) {
@@ -330,10 +337,19 @@ export class SpeechController {
       return;
     }
 
+    // Ignore transient audio-capture when the tab is backgrounded
+    if (
+      errorCode === 'audio-capture' &&
+      typeof document !== 'undefined' &&
+      document.visibilityState !== 'visible'
+    ) {
+      return;
+    }
+
     const mapped = mapSpeechError(errorCode);
-    this.onError?.(mapped);
 
     if (mapped.fatal) {
+      this.onError?.(mapped);
       this.wantListening = false;
       this.clearRestartTimer();
       this.teardownRecognition();
@@ -342,16 +358,20 @@ export class SpeechController {
     }
 
     this.consecutiveErrors = Math.min(this.consecutiveErrors + 1, 5);
-    if (
+    const shouldStop =
       this.consecutiveErrors >= 3 ||
       (errorCode === 'network' &&
         typeof navigator !== 'undefined' &&
-        !navigator.onLine)
-    ) {
+        !navigator.onLine);
+
+    if (shouldStop) {
+      this.onError?.({ ...mapped, fatal: true });
       this.wantListening = false;
       this.clearRestartTimer();
       this.teardownRecognition();
       this.onStateChange?.('error');
+    } else if (errorCode !== 'audio-capture') {
+      this.onError?.(mapped);
     }
   }
 

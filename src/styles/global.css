@@ -302,21 +302,18 @@ a:hover {
   background: var(--accent-soft);
 }
 
-/* Floating alerts below slim top bar */
+/* In-flow opaque alerts below top bar */
 .alert-stack {
-  position: absolute;
-  top: calc(68px + env(safe-area-inset-top));
-  left: max(var(--space-2), env(safe-area-inset-left));
-  right: max(var(--space-2), env(safe-area-inset-right));
-  z-index: 18;
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  pointer-events: none;
+  flex-shrink: 0;
+  width: 100%;
 }
 
 .alert-banner {
-  pointer-events: auto;
   padding: 12px var(--space-2);
   border-radius: var(--radius-md);
   display: flex;
@@ -326,22 +323,23 @@ a:hover {
   font-size: 0.94rem;
   font-weight: 600;
   line-height: 1.4;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
 }
 
 .alert-banner--error {
-  background: var(--state-red-bg);
+  background: var(--alert-error-bg);
   border: 1px solid var(--state-red);
   color: var(--state-red-text);
 }
 
 .alert-banner--warn {
-  background: var(--state-amber-bg);
+  background: var(--alert-warn-bg);
   border: 1px solid var(--state-amber);
   color: var(--state-amber-text);
 }
 
 .alert-banner--name {
-  background: var(--state-amber-bg);
+  background: var(--alert-name-bg);
   border: 2px solid var(--state-amber);
   color: var(--state-amber-text);
 }

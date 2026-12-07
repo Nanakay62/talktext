@@ -11,6 +11,7 @@ import { StatusBar } from '../components/StatusBar';
 import { usePreferences } from '../hooks/usePreferences';
 import { useSpeakerRoom } from '../hooks/useSpeakerRoom';
 import { isSpeechRecognitionSupported } from '../lib/device';
+import { formatCaptionSentence } from '../lib/sentenceFormatter';
 import { useSpeechRecognition } from '../lib/speech';
 import { useWakeLock } from '../lib/wakeLock';
 import {
@@ -85,7 +86,10 @@ export function JoinSpeakerPage() {
     onFinal: (text, finalLang) => {
       setLivePreview('');
       room.broadcastInterim('');
-      void room.sendCaption(text, finalLang);
+      const formatted = formatCaptionSentence(text);
+      if (formatted) {
+        void room.sendCaption(formatted, finalLang);
+      }
       if (micWanted) {
         resetSilenceTimerRef.current();
       }
@@ -188,9 +192,11 @@ export function JoinSpeakerPage() {
       return;
     }
 
-    const granted = await room.claimMyTurn();
-    if (!granted) {
-      setTurnNote('Another speaker is currently talking.');
+    const claimResult = await room.claimMyTurn();
+    if (claimResult !== 'granted') {
+      if (claimResult === 'busy') {
+        setTurnNote('Another speaker is currently talking.');
+      }
       return;
     }
 
@@ -388,42 +394,42 @@ export function JoinSpeakerPage() {
           }
         />
 
-        {(room.error || speech.error || turnNote) && (
-          <div className="alert-stack">
-            <IosPwaBanner
-              forceShow={Boolean(speech.error?.isStandaloneIosHint)}
-            />
-            {(room.error || speech.error) && (
-              <div className="alert-banner alert-banner--error" role="alert">
-                <span>{room.error || speech.error?.message}</span>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={() => {
-                    room.clearError();
-                    speech.clearError();
-                  }}
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-            {turnNote && (
-              <div className="alert-banner alert-banner--warn" role="status">
-                <span>{turnNote}</span>
-                <button
-                  type="button"
-                  className="btn-chip"
-                  onClick={() => setTurnNote(null)}
-                >
-                  OK
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
         <main className="speaker-scroll">
+          {(room.error || speech.error || turnNote) && (
+            <div className="alert-stack">
+              <IosPwaBanner
+                forceShow={Boolean(speech.error?.isStandaloneIosHint)}
+              />
+              {(room.error || speech.error) && (
+                <div className="alert-banner alert-banner--error" role="alert">
+                  <span>{room.error || speech.error?.message}</span>
+                  <button
+                    type="button"
+                    className="btn-chip"
+                    onClick={() => {
+                      room.clearError();
+                      speech.clearError();
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              {turnNote && (
+                <div className="alert-banner alert-banner--warn" role="status">
+                  <span>{turnNote}</span>
+                  <button
+                    type="button"
+                    className="btn-chip"
+                    onClick={() => setTurnNote(null)}
+                  >
+                    OK
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="setting-group">
             <label className="setting-row" htmlFor="speaker-lang-select">
               <strong>Language</strong>

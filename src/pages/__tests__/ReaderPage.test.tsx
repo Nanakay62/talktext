@@ -176,7 +176,7 @@ describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delet
     expect(screen.getByText('Someone said your name')).toBeInTheDocument();
 
     // 4. Tap caption word -> Fix word -> updates current & applies to future captions
-    await user.click(screen.getByRole('button', { name: 'macaroni' }));
+    await user.click(screen.getByRole('button', { name: /^macaroni\.?$/ }));
     expect(screen.getByRole('dialog', { name: /Fix word/i })).toBeInTheDocument();
     await user.type(
       screen.getByLabelText(/Correct word or phrase/i),
@@ -184,13 +184,15 @@ describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delet
     );
     await user.click(screen.getByRole('button', { name: /^Save$/i }));
 
-    expect(screen.getByRole('button', { name: 'Makola' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Makola\.?$/ })
+    ).toBeInTheDocument();
 
     act(() => {
       latestRecognition?.emitFinal('Meet at macaroni tomorrow');
     });
     expect(
-      screen.getAllByRole('button', { name: 'Makola' }).length
+      screen.getAllByRole('button', { name: /^Makola\.?$/ }).length
     ).toBeGreaterThanOrEqual(2);
 
     // 5. Long-press / context menu -> Delete single caption
@@ -219,12 +221,14 @@ describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delet
     ).toHaveTextContent('Listening');
     expect(screen.getByText('Captions cleared')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'tomorrow' })
+      screen.queryByRole('button', { name: /^tomorrow\.?$/ })
     ).not.toBeInTheDocument();
 
     // Undo restores the cleared caption
     await user.click(screen.getByRole('button', { name: /^Undo$/i }));
-    expect(screen.getByRole('button', { name: 'tomorrow' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^tomorrow\.?$/ })
+    ).toBeInTheDocument();
 
     // 7. Clear everything on this phone (no undo)
     await user.click(screen.getByRole('button', { name: /Open settings/i }));
@@ -234,7 +238,7 @@ describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delet
     await user.click(screen.getByRole('button', { name: /^Clear everything$/i }));
 
     expect(
-      screen.queryByRole('button', { name: 'tomorrow' })
+      screen.queryByRole('button', { name: /^tomorrow\.?$/ })
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Captions cleared')).not.toBeInTheDocument();
     expect(localStorage.getItem('talktext_saved_phrases')).toBe('[]');

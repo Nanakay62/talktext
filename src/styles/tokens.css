@@ -79,6 +79,11 @@
   --state-blue-bg: rgba(12, 74, 110, 0.72);
   --state-blue-text: #F0F9FF;
 
+  /* 100% opaque alert banners (>= 4.5:1 contrast, never bleed underlying text) */
+  --alert-error-bg: #451218;
+  --alert-warn-bg: #452408;
+  --alert-name-bg: #3D2206;
+
   /* Crystal-clear specular-rimmed Liquid Glass (top & bottom controls ONLY) */
   --glass-bg: linear-gradient(
     165deg,
@@ -158,6 +163,10 @@
   --state-blue-bg: rgba(0, 94, 196, 0.20);
   --state-blue-text: #0C2D57;
 
+  --alert-error-bg: #FEE2E2;
+  --alert-warn-bg: #FEF3C7;
+  --alert-name-bg: #FDE68A;
+
   --glass-bg: linear-gradient(
     165deg,
     rgba(255, 255, 255, 0.58) 0%,
@@ -222,6 +231,9 @@
     --state-red-text: #450A0A;
     --state-blue-bg: rgba(0, 94, 196, 0.20);
     --state-blue-text: #0C2D57;
+    --alert-error-bg: #FEE2E2;
+    --alert-warn-bg: #FEF3C7;
+    --alert-name-bg: #FDE68A;
     --glass-bg: linear-gradient(
       165deg,
       rgba(255, 255, 255, 0.58) 0%,

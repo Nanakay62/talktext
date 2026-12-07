@@ -322,6 +322,31 @@ export function useReaderRoom({
               })
               .catch(() => {});
           })
+          .on('broadcast', { event: 'turn_fallback' }, ({ payload }) => {
+            if (disposed || !payload) return;
+            const active = Boolean(payload.active);
+            const speakerId = String(payload.speakerId ?? '');
+            if (!active) {
+              const cur = coordinatorRef.current.getActiveTurn();
+              if (!speakerId || cur?.speakerId === speakerId) {
+                coordinatorRef.current.clearTurn();
+                applyTurnState(null);
+              }
+              return;
+            }
+            const approvedName = getApprovedMemberName(speakerId);
+            if (!approvedName) return;
+            const expiresAt =
+              typeof payload.expiresAt === 'string'
+                ? payload.expiresAt
+                : new Date(Date.now() + 15_000).toISOString();
+            const synced = coordinatorRef.current.setTurn(
+              speakerId,
+              approvedName,
+              expiresAt
+            );
+            applyTurnState(synced);
+          })
           .subscribe((status) => {
             if (disposed) return;
             if (status === 'SUBSCRIBED') {
@@ -447,6 +472,13 @@ export function useReaderRoom({
     coordinatorRef.current.clearTurn();
     applyTurnState(null);
     try {
+      if (broadcastChannelRef.current) {
+        void broadcastChannelRef.current.send({
+          type: 'broadcast',
+          event: 'turn_fallback',
+          payload: { active: false },
+        });
+      }
       await releaseTurn(room.id);
       if (broadcastChannelRef.current) {
         void broadcastChannelRef.current.send({
