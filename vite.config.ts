@@ -9,17 +9,19 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',
+        'favicon.png',
         'apple-touch-icon.png',
         'icon-192.png',
         'icon-512.png',
+        'brand/adei-halo-portrait.png',
       ],
       manifest: {
         name: "Adei's TalkText",
         short_name: 'TalkText',
         description:
           "Free live captions for Adei's phone — one-phone or multi-phone.",
-        theme_color: '#0B0F19',
-        background_color: '#0B0F19',
+        theme_color: '#4608AD',
+        background_color: '#4608AD',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

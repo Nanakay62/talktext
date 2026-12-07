@@ -125,15 +125,16 @@ export function usePreferences() {
         String(reduceTransparency)
       );
       const themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) {
+      if (themeMeta && !document.getElementById('adei-loader')) {
         themeMeta.setAttribute(
           'content',
-          resolved === 'light' ? '#F5F7FA' : '#0B0F17'
+          resolved === 'light' ? '#EDF2F8' : '#090E19'
         );
       }
     };
 
     apply();
+    window.addEventListener('adei-loader-finished', apply);
 
     if (
       theme === 'system' &&
@@ -142,8 +143,15 @@ export function usePreferences() {
     ) {
       const mql = window.matchMedia('(prefers-color-scheme: light)');
       mql.addEventListener('change', apply);
-      return () => mql.removeEventListener('change', apply);
+      return () => {
+        mql.removeEventListener('change', apply);
+        window.removeEventListener('adei-loader-finished', apply);
+      };
     }
+
+    return () => {
+      window.removeEventListener('adei-loader-finished', apply);
+    };
   }, [reduceTransparency, theme]);
 
   return {

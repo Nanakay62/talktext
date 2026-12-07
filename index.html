@@ -6,19 +6,540 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0B0F19" />
+    <meta name="theme-color" content="#4608AD" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
     <meta name="apple-mobile-web-app-title" content="Adei's TalkText" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      as="image"
+      href="/brand/adei-halo-portrait.png"
+      fetchpriority="high"
+    />
+
+    <!-- iPhone Home Screen Startup Splash Images -->
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-750x1334.png"
+      media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1170x2532.png"
+      media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1179x2556.png"
+      media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1206x2622.png"
+      media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1284x2778.png"
+      media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1290x2796.png"
+      media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash/apple-splash-1320x2868.png"
+      media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+
     <title>Adei's TalkText</title>
+
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: #4608ad;
+      }
+
+      #adei-loader {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100dvh;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top)) 24px
+          calc(24px + env(safe-area-inset-bottom));
+        background: radial-gradient(
+          circle at 50% 42%,
+          #5e17eb 0%,
+          #4608ad 52%,
+          #2b046e 100%
+        );
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Helvetica, Arial, sans-serif;
+        overflow: hidden;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      #adei-loader.adei-loader--exit {
+        opacity: 0;
+        transform: scale(1.03);
+        pointer-events: none;
+        transition:
+          opacity 400ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .adei-halo-stage {
+        position: relative;
+        width: 168px;
+        height: 168px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .adei-ripple {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        pointer-events: none;
+      }
+
+      .adei-halo-svg {
+        position: absolute;
+        inset: 0;
+        width: 168px;
+        height: 168px;
+        transform: rotate(-90deg);
+        overflow: visible;
+        pointer-events: none;
+      }
+
+      .adei-halo-progress {
+        filter: drop-shadow(0 0 8px rgba(255, 184, 0, 0.55));
+      }
+
+      .adei-portrait-frame {
+        position: relative;
+        width: 148px;
+        height: 148px;
+        border-radius: 50%;
+        overflow: hidden;
+        background: #3b0794;
+        box-shadow:
+          0 8px 26px rgba(17, 2, 48, 0.55),
+          inset 0 0 0 1.5px rgba(255, 255, 255, 0.24);
+      }
+
+      .adei-portrait-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .adei-loader-meta {
+        margin-top: 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 8px;
+        max-width: 280px;
+      }
+
+      .adei-loader-title {
+        margin: 0;
+        font-size: 1.4rem;
+        font-weight: 800;
+        letter-spacing: -0.015em;
+        line-height: 1.2;
+        color: #ffffff;
+      }
+
+      #adei-loader[data-hide-title="true"] .adei-loader-title {
+        display: none;
+      }
+
+      .adei-loader-pct {
+        font-size: 1.05rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: #ffe082;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.2;
+      }
+
+      .adei-loader-status {
+        margin: 0;
+        min-height: 1.4em;
+        font-size: 0.96rem;
+        font-weight: 600;
+        line-height: 1.4;
+        color: rgba(255, 255, 255, 0.9);
+        transition: opacity 180ms ease;
+      }
+
+      .adei-loader-status--swap {
+        opacity: 0;
+      }
+
+      .adei-loader-reload {
+        margin-top: 12px;
+        min-height: 48px;
+        padding: 0 24px;
+        border: none;
+        border-radius: 9999px;
+        background: linear-gradient(135deg, #ffd54f 0%, #ff9800 100%);
+        color: #1f0a4d;
+        font: inherit;
+        font-size: 1rem;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+      }
+
+      @keyframes adei-ripple-wave {
+        0% {
+          transform: scale(1);
+          opacity: 0.52;
+        }
+        100% {
+          transform: scale(2.35);
+          opacity: 0;
+        }
+      }
+
+      @keyframes adei-halo-breathe {
+        0%,
+        100% {
+          filter: drop-shadow(0 0 8px rgba(255, 184, 0, 0.5));
+        }
+        50% {
+          filter: drop-shadow(0 0 13px rgba(255, 213, 79, 0.78));
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .adei-ripple--1 {
+          animation: adei-ripple-wave 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0s
+            infinite;
+        }
+        .adei-ripple--2 {
+          animation: adei-ripple-wave 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0.9s
+            infinite;
+        }
+        .adei-ripple--3 {
+          animation: adei-ripple-wave 3.6s cubic-bezier(0.22, 1, 0.36, 1) 1.8s
+            infinite;
+        }
+        .adei-ripple--4 {
+          animation: adei-ripple-wave 3.6s cubic-bezier(0.22, 1, 0.36, 1) 2.7s
+            infinite;
+        }
+        .adei-halo-progress {
+          animation: adei-halo-breathe 2.4s ease-in-out infinite;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .adei-ripple--1 {
+          transform: scale(1.22);
+          opacity: 0.24;
+        }
+        .adei-ripple--2 {
+          transform: scale(1.48);
+          opacity: 0.16;
+        }
+        .adei-ripple--3 {
+          transform: scale(1.74);
+          opacity: 0.1;
+        }
+        .adei-ripple--4 {
+          transform: scale(2);
+          opacity: 0.06;
+        }
+        #adei-loader.adei-loader--exit {
+          transform: none;
+          transition: opacity 280ms ease;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div
+      id="adei-loader"
+      role="progressbar"
+      aria-label="Loading Adei's TalkText"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="0"
+    >
+      <div class="adei-halo-stage">
+        <span class="adei-ripple adei-ripple--1" aria-hidden="true"></span>
+        <span class="adei-ripple adei-ripple--2" aria-hidden="true"></span>
+        <span class="adei-ripple adei-ripple--3" aria-hidden="true"></span>
+        <span class="adei-ripple adei-ripple--4" aria-hidden="true"></span>
+
+        <svg
+          class="adei-halo-svg"
+          width="168"
+          height="168"
+          viewBox="0 0 168 168"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient
+              id="adei-gold-grad"
+              x1="0%"
+              y1="0%"
+              x2="100%"
+              y2="100%"
+            >
+              <stop offset="0%" stop-color="#FFD54F" />
+              <stop offset="100%" stop-color="#FF9800" />
+            </linearGradient>
+          </defs>
+          <circle
+            cx="84"
+            cy="84"
+            r="78"
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.16)"
+            stroke-width="4"
+          />
+          <circle
+            id="adei-progress-circle"
+            class="adei-halo-progress"
+            cx="84"
+            cy="84"
+            r="78"
+            fill="none"
+            stroke="url(#adei-gold-grad)"
+            stroke-width="4.5"
+            stroke-linecap="round"
+            stroke-dasharray="490.09"
+            stroke-dashoffset="490.09"
+          />
+        </svg>
+
+        <div class="adei-portrait-frame">
+          <img
+            class="adei-portrait-img"
+            src="/brand/adei-halo-portrait.png"
+            alt="Adei's TalkText"
+            width="148"
+            height="148"
+            decoding="sync"
+          />
+        </div>
+      </div>
+
+      <div class="adei-loader-meta">
+        <h1 class="adei-loader-title">Adei's TalkText</h1>
+        <div id="adei-loader-pct" class="adei-loader-pct">0%</div>
+        <p id="adei-loader-status" class="adei-loader-status" aria-live="polite">
+          Getting captions ready...
+        </p>
+        <button
+          id="adei-loader-reload"
+          class="adei-loader-reload"
+          type="button"
+          hidden
+        >
+          Reload
+        </button>
+      </div>
+    </div>
+
+    <div id="root" aria-busy="true"></div>
+
+    <script>
+      (function () {
+        var loader = document.getElementById('adei-loader');
+        var rootEl = document.getElementById('root');
+        var circle = document.getElementById('adei-progress-circle');
+        var pctEl = document.getElementById('adei-loader-pct');
+        var statusEl = document.getElementById('adei-loader-status');
+        var reloadBtn = document.getElementById('adei-loader-reload');
+
+        if (!loader || !circle || !pctEl || !statusEl) return;
+
+        var CIRCUMFERENCE = 2 * Math.PI * 78;
+        var MIN_DURATION_MS = 1800;
+        var FAILSAFE_MS = 8000;
+        var bootTime =
+          typeof performance !== 'undefined' && performance.now
+            ? performance.now()
+            : Date.now();
+
+        var displayedPct = 0;
+        var checkpointPct = 15;
+        var appFinished = false;
+        var exiting = false;
+        var failed = false;
+        var rafId = 0;
+        var lastBucket = -1;
+
+        var STATUS_COPY = [
+          'Getting captions ready...',
+          'Loading your settings...',
+          'Setting up the caption screen...',
+          'Ready when you are...',
+        ];
+
+        function getBucket(pct) {
+          if (pct <= 25) return 0;
+          if (pct <= 55) return 1;
+          if (pct <= 85) return 2;
+          return 3;
+        }
+
+        function renderProgress(pct) {
+          var clamped = Math.max(0, Math.min(100, pct));
+          var offset = CIRCUMFERENCE * (1 - clamped / 100);
+          circle.style.strokeDashoffset = offset.toFixed(2);
+          var rounded = Math.round(clamped);
+          pctEl.textContent = rounded + '%';
+          loader.setAttribute('aria-valuenow', String(rounded));
+
+          var bucket = getBucket(rounded);
+          if (bucket !== lastBucket && !failed) {
+            if (lastBucket === -1) {
+              statusEl.textContent = STATUS_COPY[bucket];
+            } else {
+              var nextCopy = STATUS_COPY[bucket];
+              statusEl.classList.add('adei-loader-status--swap');
+              setTimeout(function () {
+                if (!failed && statusEl) {
+                  statusEl.textContent = nextCopy;
+                  statusEl.classList.remove('adei-loader-status--swap');
+                }
+              }, 110);
+            }
+            lastBucket = bucket;
+          }
+        }
+
+        function beginExit() {
+          if (exiting || failed) return;
+          exiting = true;
+          renderProgress(100);
+          setTimeout(function () {
+            if (!loader) return;
+            loader.classList.add('adei-loader--exit');
+            setTimeout(function () {
+              if (loader && loader.parentNode) {
+                loader.parentNode.removeChild(loader);
+              }
+              if (rootEl) {
+                rootEl.removeAttribute('aria-busy');
+              }
+              window.dispatchEvent(new CustomEvent('adei-loader-finished'));
+            }, 410);
+          }, 200);
+        }
+
+        function tick() {
+          if (exiting || failed) return;
+          var now =
+            typeof performance !== 'undefined' && performance.now
+              ? performance.now()
+              : Date.now();
+          var elapsed = Math.max(0, now - bootTime);
+
+          var timeFloor = Math.min(92, (elapsed / MIN_DURATION_MS) * 92);
+          var targetPct = Math.max(checkpointPct, timeFloor);
+          if (appFinished && elapsed >= MIN_DURATION_MS) {
+            targetPct = 100;
+          } else if (!appFinished && targetPct > 94) {
+            targetPct = 94;
+          } else if (appFinished && elapsed < MIN_DURATION_MS) {
+            targetPct = Math.min(96, Math.max(checkpointPct, (elapsed / MIN_DURATION_MS) * 96));
+          }
+
+          displayedPct += (targetPct - displayedPct) * 0.16;
+          if (targetPct - displayedPct < 0.25) {
+            displayedPct = targetPct;
+          }
+
+          renderProgress(displayedPct);
+
+          if (appFinished && elapsed >= MIN_DURATION_MS && displayedPct >= 99.6) {
+            beginExit();
+            return;
+          }
+
+          rafId = requestAnimationFrame(tick);
+        }
+
+        if (reloadBtn) {
+          reloadBtn.addEventListener('click', function () {
+            window.location.reload();
+          });
+        }
+
+        window.addEventListener('load', function () {
+          if (!appFinished && checkpointPct < 60) {
+            checkpointPct = 60;
+          }
+        });
+
+        var failsafeTimer = setTimeout(function () {
+          if (!exiting && !failed) {
+            appFinished = true;
+            checkpointPct = 100;
+            beginExit();
+          }
+        }, FAILSAFE_MS);
+
+        window.AdeiLoader = {
+          setProgress: function (percent) {
+            if (exiting || failed) return;
+            var n = Number(percent);
+            if (!isFinite(n)) return;
+            checkpointPct = Math.max(checkpointPct, Math.min(99, n));
+          },
+          finish: function () {
+            if (exiting || failed) return;
+            clearTimeout(failsafeTimer);
+            appFinished = true;
+            checkpointPct = 100;
+          },
+          fail: function (message) {
+            failed = true;
+            clearTimeout(failsafeTimer);
+            if (rafId) cancelAnimationFrame(rafId);
+            statusEl.classList.remove('adei-loader-status--swap');
+            statusEl.textContent = message || 'Something went wrong';
+            if (reloadBtn) {
+              reloadBtn.hidden = false;
+            }
+          },
+        };
+
+        renderProgress(0);
+        rafId = requestAnimationFrame(tick);
+      })();
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
