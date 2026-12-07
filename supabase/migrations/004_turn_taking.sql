@@ -95,15 +95,15 @@ begin
      or v_room.turn_expires_at is null
      or v_room.turn_expires_at <= now()
      or not v_holder_approved then
-    update public.rooms
+    update public.rooms as r
     set active_speaker_id = v_uid,
         active_speaker_name = v_member_name,
         turn_started_at = coalesce(
-          case when active_speaker_id = v_uid then turn_started_at else null end,
+          case when v_room.active_speaker_id = v_uid then v_room.turn_started_at else null end,
           now()
         ),
         turn_expires_at = now() + interval '15 seconds'
-    where id = p_room_id
+    where r.id = p_room_id
     returning * into v_room;
 
     return query
