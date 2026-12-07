@@ -340,6 +340,12 @@ a:hover {
   color: var(--state-amber-text);
 }
 
+.alert-banner--name {
+  background: var(--state-amber-bg);
+  border: 2px solid var(--state-amber);
+  color: var(--state-amber-text);
+}
+
 /* Full-screen solid caption stream scrolling behind glass bars */
 .caption-viewport {
   height: 100%;
@@ -416,6 +422,45 @@ a:hover {
   border: 1px solid var(--reply-border);
   width: 100%;
   opacity: 1;
+}
+
+@keyframes name-alert-flash {
+  0% {
+    background-color: var(--state-amber-bg);
+    box-shadow: 0 0 0 2px var(--state-amber);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 1px var(--state-amber);
+  }
+}
+
+.caption-item--name-alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border-left: 4px solid var(--state-amber);
+  animation: name-alert-flash 1.6s var(--ease-calm) 1 forwards;
+}
+
+.caption-word {
+  display: inline;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.caption-word:hover,
+.caption-word:focus-visible {
+  background: var(--accent-soft);
 }
 
 .caption-speaker {
@@ -790,11 +835,11 @@ a:hover {
 
 .big-card-text {
   margin: auto 0;
-  font-size: clamp(2.2rem, 8vw, 4.2rem);
+  font-size: clamp(2.4rem, 10vw, 4.8rem);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.2;
   color: var(--text-primary);
-  text-align: left;
+  text-align: center;
   word-break: break-word;
 }
 
@@ -841,6 +886,149 @@ a:hover {
   border: 1px solid var(--border-subtle);
   background: var(--surface-elevated);
   color: var(--text-primary);
+}
+
+/* Quick replies, Type sheet, Show view, Word fixes, Clear & Undo */
+.quick-reply-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.quick-reply-btn {
+  min-height: 54px;
+  padding: 10px 12px;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.saved-phrase-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.saved-phrase-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.saved-phrase-pick {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 12px;
+}
+
+.saved-phrase-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.saved-phrase-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.btn-icon-danger {
+  color: var(--state-red);
+}
+
+.type-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.type-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.input-clear-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.input-with-clear {
+  width: 100%;
+  padding-right: 52px;
+}
+
+.input-clear-btn {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  margin: auto;
+  width: 48px;
+  height: 48px;
+  color: var(--text-muted);
+}
+
+.input-clear-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.show-overlay-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.show-overlay-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 6px 6px 16px;
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+}
+
+.fix-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.fix-pair-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.95rem;
+  word-break: break-word;
+}
+
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--state-red);
+  font-size: 0.95rem;
+  font-weight: 600;
 }
 
 .visually-hidden {

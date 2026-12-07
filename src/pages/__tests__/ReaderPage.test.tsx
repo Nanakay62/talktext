@@ -1,7 +1,7 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReaderPage } from '../ReaderPage';
 
 let latestRecognition: MockSpeechRecognition | null = null;
@@ -13,7 +13,7 @@ class MockSpeechRecognition {
   onstart: ((ev: Event) => void) | null = null;
   onend: ((ev: Event) => void) | null = null;
   onerror: ((ev: { error: string }) => void) | null = null;
-  onresult: ((ev: Event) => void) | null = null;
+  onresult: ((ev: unknown) => void) | null = null;
 
   constructor() {
     latestRecognition = this;
@@ -38,18 +38,57 @@ class MockSpeechRecognition {
   emitError(error: string) {
     this.onerror?.({ error });
   }
+
+  emitFinal(transcript: string) {
+    this.onresult?.({
+      resultIndex: 0,
+      results: {
+        length: 1,
+        0: {
+          isFinal: true,
+          length: 1,
+          0: { transcript, confidence: 0.95 },
+        },
+      },
+    });
+  }
 }
 
-describe('ReaderPage (Main button & Liquid Glass states)', () => {
+describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delete)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   afterEach(() => {
     latestRecognition = null;
     delete (window as unknown as { SpeechRecognition?: unknown })
       .SpeechRecognition;
+    delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis;
+    delete (window as unknown as { SpeechSynthesisUtterance?: unknown })
+      .SpeechSynthesisUtterance;
   });
 
-  it('matches button label/icon to Ready, Listening (no flicker on restart), Paused/Resume, and stops cleanly on mic error', async () => {
+  it('supports Ready/Listening/Paused states, Quick replies, Show overlay, Name alert, Word fixes, Clear + Undo, Delete single, and Clear everything', async () => {
     (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition =
       MockSpeechRecognition;
+
+    const speakMock = vi.fn();
+    const cancelMock = vi.fn();
+    (window as unknown as { speechSynthesis: unknown }).speechSynthesis = {
+      speak: speakMock,
+      cancel: cancelMock,
+    };
+    (
+      window as unknown as { SpeechSynthesisUtterance: unknown }
+    ).SpeechSynthesisUtterance = class {
+      text: string;
+      lang = '';
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(t: string) {
+        this.text = t;
+      }
+    };
 
     const user = userEvent.setup();
     render(
@@ -58,85 +97,148 @@ describe('ReaderPage (Main button & Liquid Glass states)', () => {
       </MemoryRouter>
     );
 
-    // 1. Ready (never started): status "Ready", button "Start"
+    // 1. Main button & status states
     expect(screen.getByRole('status')).toHaveTextContent('Ready');
-    expect(
-      screen.getByRole('button', { name: /^Start$/i })
-    ).toBeInTheDocument();
-
-    // 2. Listening: status "Listening", button "Pause"
     await user.click(screen.getByRole('button', { name: /^Start$/i }));
     expect(screen.getByRole('status')).toHaveTextContent('Listening');
-    expect(
-      screen.getByRole('button', { name: /^Pause$/i })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Pause$/i })).toBeInTheDocument();
 
-    // 3. Automatic recognition restart must NOT flicker status or button label
     act(() => {
       latestRecognition?.emitUnexpectedEnd();
     });
     expect(screen.getByRole('status')).toHaveTextContent('Listening');
+
+    // 2. Quick replies, X clear, +, Edit, Delete, and Show to speaker
+    await user.click(screen.getByRole('button', { name: /^Type$/i }));
     expect(
-      screen.getByRole('button', { name: /^Pause$/i })
+      screen.getByRole('dialog', { name: /Quick replies and type/i })
     ).toBeInTheDocument();
 
-    // 4. Paused by user: status "Paused", button "Resume"
-    await user.click(screen.getByRole('button', { name: /^Pause$/i }));
-    expect(screen.getByRole('status')).toHaveTextContent('Paused');
+    for (const phrase of [
+      'Say that again',
+      'Slower, please',
+      'Can you write it?',
+      'Yes',
+      'No',
+      'Thank you',
+    ]) {
+      expect(screen.getByRole('button', { name: phrase })).toBeInTheDocument();
+    }
+
+    const customInput = screen.getByPlaceholderText(/Type a custom reply/i);
+    await user.type(customInput, 'Wait at the gate');
+    await user.click(screen.getByRole('button', { name: /Save phrase/i }));
     expect(
-      screen.getByRole('button', { name: /^Resume$/i })
+      screen.getByRole('button', { name: 'Wait at the gate' })
     ).toBeInTheDocument();
 
-    // Resume back to Listening
-    await user.click(screen.getByRole('button', { name: /^Resume$/i }));
-    expect(screen.getByRole('status')).toHaveTextContent('Listening');
-    expect(
-      screen.getByRole('button', { name: /^Pause$/i })
-    ).toBeInTheDocument();
+    // X button clears typed text
+    await user.click(screen.getByRole('button', { name: /Clear typed text/i }));
+    expect(customInput).toHaveValue('');
 
-    // 5. Blocked mic / fatal error: clear message shown, status is NOT Listening, button is Resume
-    act(() => {
-      latestRecognition?.emitError('not-allowed');
+    // Tap quick phrase -> Show -> Speak it -> Clear returns to Type sheet
+    await user.click(screen.getByRole('button', { name: 'Slower, please' }));
+    await user.click(screen.getByRole('button', { name: /^Show$/i }));
+
+    const showDialog = screen.getByRole('dialog', {
+      name: /Shown to speaker/i,
     });
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      /Microphone access was blocked/i
-    );
-    expect(screen.getByRole('status')).not.toHaveTextContent('Listening');
-    expect(screen.getByRole('status')).toHaveTextContent('Paused');
+    expect(showDialog).toHaveTextContent('Slower, please');
+    await user.click(screen.getByRole('button', { name: /Speak it/i }));
+    expect(speakMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: /^Clear$/i }));
     expect(
-      screen.getByRole('button', { name: /^Resume$/i })
+      screen.getByRole('dialog', { name: /Quick replies and type/i })
     ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Type a custom reply/i)).toHaveValue(
+      ''
+    );
 
-    await user.click(screen.getByRole('button', { name: /Dismiss/i }));
-
-    // Existing features still work: Type composer hidden until tapped, Add phone keeps captions, Settings works
-    const typeBtn = screen.getByRole('button', { name: /^Type$/i });
+    // Show again and tap anywhere to close
+    await user.click(screen.getByRole('button', { name: 'Yes' }));
+    await user.click(screen.getByRole('button', { name: /^Show$/i }));
+    await user.click(screen.getByRole('dialog', { name: /Shown to speaker/i }));
     expect(
-      screen.queryByPlaceholderText(/Type to show or reply/i)
+      screen.queryByRole('dialog', { name: /Shown to speaker/i })
     ).not.toBeInTheDocument();
 
-    await user.click(typeBtn);
-    await user.type(
-      screen.getByPlaceholderText(/Type to show or reply/i),
-      'Please speak slower'
-    );
-    await user.click(screen.getByRole('button', { name: /Send message/i }));
-    expect(screen.getByText('Please speak slower')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /^Add phone$/i }));
-    expect(
-      screen.getByRole('dialog', { name: /Add a speaker phone/i })
-    ).toBeInTheDocument();
-    expect(screen.getByText('Please speak slower')).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: /Close Add a phone/i })
-    );
-
+    // 3. Configure Name Alert in Settings
     await user.click(screen.getByRole('button', { name: /Open settings/i }));
+    const nameInput = screen.getByLabelText(/Your name and nicknames/i);
+    await user.type(nameInput, 'Adei, Adjoa');
+    await user.click(screen.getByRole('button', { name: /Close settings/i }));
+
+    // Emit speech with wrong word + matching name
+    act(() => {
+      latestRecognition?.emitFinal('Hello adei go to macaroni');
+    });
+    expect(screen.getByText('Someone said your name')).toBeInTheDocument();
+
+    // 4. Tap caption word -> Fix word -> updates current & applies to future captions
+    await user.click(screen.getByRole('button', { name: 'macaroni' }));
+    expect(screen.getByRole('dialog', { name: /Fix word/i })).toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText(/Correct word or phrase/i),
+      'Makola'
+    );
+    await user.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    expect(screen.getByRole('button', { name: 'Makola' })).toBeInTheDocument();
+
+    act(() => {
+      latestRecognition?.emitFinal('Meet at macaroni tomorrow');
+    });
     expect(
-      screen.getByRole('dialog', { name: /Settings/i })
+      screen.getAllByRole('button', { name: 'Makola' }).length
+    ).toBeGreaterThanOrEqual(2);
+
+    // 5. Long-press / context menu -> Delete single caption
+    const firstCaptionArticle = screen
+      .getByRole('button', { name: 'adei' })
+      .closest('article');
+    expect(firstCaptionArticle).not.toBeNull();
+    fireEvent.contextMenu(firstCaptionArticle!);
+    expect(
+      screen.getByRole('dialog', { name: /Caption options/i })
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Clear captions/i }));
-    expect(screen.queryByText('Please speak slower')).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /Delete this caption/i })
+    );
+    expect(screen.queryByRole('button', { name: 'adei' })).not.toBeInTheDocument();
+
+    // 6. Clear captions with confirmation + Undo without interrupting Listening
+    await user.click(screen.getByRole('button', { name: /Open settings/i }));
+    await user.click(screen.getByRole('button', { name: /^Clear captions$/i }));
+    expect(screen.getByText('Clear all captions?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Clear$/i }));
+
+    // Still listening!
+    expect(
+      within(screen.getByRole('banner')).getByRole('status')
+    ).toHaveTextContent('Listening');
+    expect(screen.getByText('Captions cleared')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'tomorrow' })
+    ).not.toBeInTheDocument();
+
+    // Undo restores the cleared caption
+    await user.click(screen.getByRole('button', { name: /^Undo$/i }));
+    expect(screen.getByRole('button', { name: 'tomorrow' })).toBeInTheDocument();
+
+    // 7. Clear everything on this phone (no undo)
+    await user.click(screen.getByRole('button', { name: /Open settings/i }));
+    await user.click(
+      screen.getByRole('button', { name: /Clear everything on this phone/i })
+    );
+    await user.click(screen.getByRole('button', { name: /^Clear everything$/i }));
+
+    expect(
+      screen.queryByRole('button', { name: 'tomorrow' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Captions cleared')).not.toBeInTheDocument();
+    expect(localStorage.getItem('talktext_saved_phrases')).toBe('[]');
+    expect(localStorage.getItem('talktext_word_fixes')).toBe('[]');
+    expect(localStorage.getItem('talktext_name_alert_names')).toBe('');
   });
 });

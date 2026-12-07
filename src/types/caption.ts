@@ -15,9 +15,21 @@ export interface CaptionItem {
   senderName: string;
   isReaderReply?: boolean;
   isLocal?: boolean;
+  nameAlertMatched?: boolean;
   text: string;
   lang: string;
   createdAt: string;
+}
+
+export interface SavedPhrase {
+  id: string;
+  text: string;
+}
+
+export interface WordFix {
+  id: string;
+  wrong: string;
+  correct: string;
 }
 
 export interface InterimCaption {

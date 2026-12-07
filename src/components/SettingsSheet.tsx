@@ -1,15 +1,25 @@
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MAX_CAPTION_SIZE,
   MIN_CAPTION_SIZE,
   STEP_CAPTION_SIZE,
 } from '../hooks/usePreferences';
+import { parseWordFixesText, serializeWordFixes } from '../lib/localData';
 import {
   SPEECH_LANG_LABELS,
   type SpeechLang,
   type ThemePreference,
+  type WordFix,
 } from '../types/caption';
-import { CloseIcon } from './Icons';
+import {
+  CloseIcon,
+  DownloadIcon,
+  EditIcon,
+  PlusIcon,
+  TrashIcon,
+  UploadIcon,
+} from './Icons';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -22,8 +32,19 @@ interface SettingsSheetProps {
   onChangeTheme: (theme: ThemePreference) => void;
   reduceTransparency: boolean;
   onChangeReduceTransparency: (next: boolean) => void;
-  onClearCaptions: () => void;
+  nameAlertEnabled: boolean;
+  onChangeNameAlertEnabled: (next: boolean) => void;
+  alertNamesText: string;
+  onChangeAlertNamesText: (next: string) => void;
+  wordFixes: WordFix[];
+  onAddOrUpdateWordFix: (wrong: string, correct: string, editId?: string) => void;
+  onDeleteWordFix: (id: string) => void;
+  onImportWordFixes: (entries: Array<{ wrong: string; correct: string }>) => number;
   hasCaptions: boolean;
+  onClearCaptions: () => void;
+  savedPhraseCount: number;
+  onDeleteAllSavedPhrases: () => void;
+  onClearEverything: () => void;
 }
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -31,6 +52,12 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
+
+type ConfirmKind =
+  | null
+  | 'clear_captions'
+  | 'delete_phrases'
+  | 'clear_everything';
 
 export function SettingsSheet({
   open,
@@ -43,10 +70,99 @@ export function SettingsSheet({
   onChangeTheme,
   reduceTransparency,
   onChangeReduceTransparency,
-  onClearCaptions,
+  nameAlertEnabled,
+  onChangeNameAlertEnabled,
+  alertNamesText,
+  onChangeAlertNamesText,
+  wordFixes,
+  onAddOrUpdateWordFix,
+  onDeleteWordFix,
+  onImportWordFixes,
   hasCaptions,
+  onClearCaptions,
+  savedPhraseCount,
+  onDeleteAllSavedPhrases,
+  onClearEverything,
 }: SettingsSheetProps) {
+  const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
+  const [editingFixId, setEditingFixId] = useState<string | null>(null);
+  const [fixWrong, setFixWrong] = useState('');
+  const [fixCorrect, setFixCorrect] = useState('');
+  const [addingFix, setAddingFix] = useState(false);
+  const [importNote, setImportNote] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmKind(null);
+      setEditingFixId(null);
+      setAddingFix(false);
+      setFixWrong('');
+      setFixCorrect('');
+      setImportNote(null);
+    }
+  }, [open]);
+
   if (!open) return null;
+
+  const startEditFix = (fix: WordFix) => {
+    setAddingFix(false);
+    setEditingFixId(fix.id);
+    setFixWrong(fix.wrong);
+    setFixCorrect(fix.correct);
+  };
+
+  const startAddFix = () => {
+    setEditingFixId(null);
+    setAddingFix(true);
+    setFixWrong('');
+    setFixCorrect('');
+  };
+
+  const saveFixForm = () => {
+    const w = fixWrong.trim();
+    const c = fixCorrect.trim();
+    if (!w || !c) return;
+    onAddOrUpdateWordFix(w, c, editingFixId ?? undefined);
+    setEditingFixId(null);
+    setAddingFix(false);
+    setFixWrong('');
+    setFixCorrect('');
+  };
+
+  const handleExportFixes = () => {
+    const content = serializeWordFixes(wordFixes);
+    const blob = new Blob([content || '# No word fixes yet\n'], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'talktext-word-fixes.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseWordFixesText(text);
+      if (parsed.length === 0) {
+        setImportNote('No fixes found. Use "wrong -> correct" per line.');
+        return;
+      }
+      const added = onImportWordFixes(parsed);
+      setImportNote(`Imported ${added} word ${added === 1 ? 'fix' : 'fixes'}.`);
+    } catch {
+      setImportNote('Could not read that file.');
+    }
+  };
 
   return (
     <div
@@ -160,17 +276,275 @@ export function SettingsSheet({
         </div>
 
         <div className="setting-group">
-          <button
-            type="button"
-            className="btn-danger"
-            disabled={!hasCaptions}
-            onClick={() => {
-              onClearCaptions();
-              onClose();
-            }}
-          >
-            Clear captions
-          </button>
+          <div className="setting-row">
+            <strong>Name alert</strong>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nameAlertEnabled}
+              aria-label="Name alert"
+              className="switch-btn"
+              onClick={() => onChangeNameAlertEnabled(!nameAlertEnabled)}
+            >
+              {nameAlertEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          <label className="field-label" htmlFor="settings-alert-names">
+            <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+              Your name and nicknames (comma separated)
+            </span>
+            <input
+              id="settings-alert-names"
+              type="text"
+              className="text-input"
+              placeholder="e.g. Adei, Adjoa"
+              value={alertNamesText}
+              onChange={(e) => onChangeAlertNamesText(e.target.value)}
+              maxLength={200}
+            />
+          </label>
+        </div>
+
+        <div className="setting-group">
+          <div className="setting-row">
+            <strong>Word fixes ({wordFixes.length})</strong>
+            <button
+              type="button"
+              className="btn-chip"
+              onClick={startAddFix}
+            >
+              <PlusIcon />
+              <span>Add</span>
+            </button>
+          </div>
+
+          {(addingFix || editingFixId) && (
+            <div className="fix-editor">
+              <input
+                type="text"
+                className="text-input"
+                placeholder="Wrong word"
+                aria-label="Wrong word"
+                value={fixWrong}
+                onChange={(e) => setFixWrong(e.target.value)}
+                maxLength={80}
+              />
+              <input
+                type="text"
+                className="text-input"
+                placeholder="Correct word or phrase"
+                aria-label="Correct word or phrase"
+                value={fixCorrect}
+                onChange={(e) => setFixCorrect(e.target.value)}
+                maxLength={120}
+              />
+              <div className="setting-row">
+                <button
+                  type="button"
+                  className="btn-accent"
+                  style={{ flex: 1 }}
+                  disabled={!fixWrong.trim() || !fixCorrect.trim()}
+                  onClick={saveFixForm}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="btn-chip"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setAddingFix(false);
+                    setEditingFixId(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {wordFixes.length > 0 && (
+            <div className="saved-phrase-list">
+              {wordFixes.map((fix) => (
+                <div key={fix.id} className="saved-phrase-row">
+                  <span className="fix-pair-label">
+                    {fix.wrong} → <strong>{fix.correct}</strong>
+                  </span>
+                  <div className="saved-phrase-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => startEditFix(fix)}
+                      aria-label={`Edit fix ${fix.wrong}`}
+                    >
+                      <EditIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn btn-icon-danger"
+                      onClick={() => onDeleteWordFix(fix.id)}
+                      aria-label={`Delete fix ${fix.wrong}`}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="setting-row">
+            <button
+              type="button"
+              className="btn-chip"
+              style={{ flex: 1 }}
+              onClick={handleExportFixes}
+              disabled={wordFixes.length === 0}
+            >
+              <DownloadIcon />
+              <span>Export</span>
+            </button>
+            <button
+              type="button"
+              className="btn-chip"
+              style={{ flex: 1 }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon />
+              <span>Import</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,text/plain"
+              className="visually-hidden"
+              aria-label="Import word fixes file"
+              onChange={(e) => void handleImportFile(e)}
+            />
+          </div>
+
+          {importNote && (
+            <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              {importNote}
+            </span>
+          )}
+        </div>
+
+        <div className="setting-group">
+          <strong>Clear &amp; privacy</strong>
+
+          {confirmKind === 'clear_captions' ? (
+            <div className="confirm-box">
+              <span>Clear all captions?</span>
+              <div className="setting-row">
+                <button
+                  type="button"
+                  className="btn-danger"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    onClearCaptions();
+                    setConfirmKind(null);
+                    onClose();
+                  }}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn-chip"
+                  style={{ flex: 1 }}
+                  onClick={() => setConfirmKind(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={!hasCaptions}
+              onClick={() => setConfirmKind('clear_captions')}
+            >
+              Clear captions
+            </button>
+          )}
+
+          {confirmKind === 'delete_phrases' ? (
+            <div className="confirm-box">
+              <span>Delete all saved phrases?</span>
+              <div className="setting-row">
+                <button
+                  type="button"
+                  className="btn-danger"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    onDeleteAllSavedPhrases();
+                    setConfirmKind(null);
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn-chip"
+                  style={{ flex: 1 }}
+                  onClick={() => setConfirmKind(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-chip"
+              disabled={savedPhraseCount === 0}
+              onClick={() => setConfirmKind('delete_phrases')}
+            >
+              Delete all saved phrases
+            </button>
+          )}
+
+          {confirmKind === 'clear_everything' ? (
+            <div className="confirm-box">
+              <span>
+                Clear captions, saved phrases, word fixes, and your name list
+                from this phone? This cannot be undone.
+              </span>
+              <div className="setting-row">
+                <button
+                  type="button"
+                  className="btn-danger"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    onClearEverything();
+                    setConfirmKind(null);
+                    onClose();
+                  }}
+                >
+                  Clear everything
+                </button>
+                <button
+                  type="button"
+                  className="btn-chip"
+                  style={{ flex: 1 }}
+                  onClick={() => setConfirmKind(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => setConfirmKind('clear_everything')}
+            >
+              Clear everything on this phone
+            </button>
+          )}
 
           <Link
             to="/join"

@@ -83,11 +83,29 @@ export function isStandalonePWA(): boolean {
   return Boolean(displayStandalone || nav.standalone === true);
 }
 
+export function isSpeechSynthesisSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
+}
+
 export function vibrateNewCaption(): void {
   if (typeof navigator === 'undefined') return;
   if (typeof navigator.vibrate !== 'function') return;
   try {
     navigator.vibrate(35);
+  } catch {
+    // Ignore on platforms that block or reject vibration
+  }
+}
+
+export function vibrateNameAlert(): void {
+  if (typeof navigator === 'undefined') return;
+  if (typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate([80, 60, 80]);
   } catch {
     // Ignore on platforms that block or reject vibration
   }
