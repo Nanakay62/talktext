@@ -7,7 +7,22 @@ import './styles/global.css';
 window.AdeiLoader?.setProgress(45);
 
 if ('serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let refreshing = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !refreshing) {
+      refreshing = true;
+      window.location.reload();
+    }
+  });
+
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      void registration?.update();
+    },
+  });
 }
 
 try {

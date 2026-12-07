@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { SpeechLang, ThemePreference } from '../types/caption';
+import type {
+  SpeechEnginePreference,
+  SpeechLang,
+  ThemePreference,
+} from '../types/caption';
 
 export const MIN_CAPTION_SIZE = 28;
 export const MAX_CAPTION_SIZE = 56;
@@ -7,6 +11,7 @@ export const STEP_CAPTION_SIZE = 4;
 
 const STORAGE_SIZE_KEY = 'talktext_caption_size';
 const STORAGE_LANG_KEY = 'talktext_speech_lang';
+const STORAGE_ENGINE_KEY = 'talktext_speech_engine';
 const STORAGE_THEME_KEY = 'talktext_theme';
 const STORAGE_REDUCE_TRANSPARENCY_KEY = 'talktext_reduce_transparency';
 
@@ -36,6 +41,18 @@ function readInitialLang(): SpeechLang {
     // Ignore storage errors
   }
   return 'en-GH';
+}
+
+function readInitialSpeechEngine(): SpeechEnginePreference {
+  try {
+    const raw = localStorage.getItem(STORAGE_ENGINE_KEY);
+    if (raw === 'auto' || raw === 'browser') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'auto';
 }
 
 function readInitialTheme(): ThemePreference {
@@ -76,6 +93,9 @@ function resolveSystemTheme(): 'light' | 'dark' {
 export function usePreferences() {
   const [fontSize, setFontSize] = useState<number>(readInitialFontSize);
   const [lang, setLang] = useState<SpeechLang>(readInitialLang);
+  const [speechEngine, setSpeechEngine] = useState<SpeechEnginePreference>(
+    readInitialSpeechEngine
+  );
   const [theme, setTheme] = useState<ThemePreference>(readInitialTheme);
   const [reduceTransparency, setReduceTransparency] = useState<boolean>(
     readInitialReduceTransparency
@@ -96,6 +116,14 @@ export function usePreferences() {
       // Ignore storage errors
     }
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_ENGINE_KEY, speechEngine);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [speechEngine]);
 
   useEffect(() => {
     try {
@@ -159,6 +187,8 @@ export function usePreferences() {
     setFontSize,
     lang,
     setLang,
+    speechEngine,
+    setSpeechEngine,
     theme,
     setTheme,
     reduceTransparency,

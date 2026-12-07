@@ -90,7 +90,6 @@ export function ReaderPage() {
   const [fixWrongInput, setFixWrongInput] = useState('');
   const [fixCorrectInput, setFixCorrectInput] = useState('');
 
-  const speechSupported = isSpeechRecognitionSupported();
   const userWantedMicRef = useRef(userWantedMic);
   userWantedMicRef.current = userWantedMic;
 
@@ -167,11 +166,25 @@ export function ReaderPage() {
     [triggerNameAlertIfMatched]
   );
 
+  const promptHints = [
+    alertNamesText.trim(),
+    ...wordFixes.slice(0, 12).map((fix) => fix.correct.trim()),
+  ]
+    .filter(Boolean)
+    .join(', ')
+    .slice(0, 180);
+
   const speech = useSpeechRecognition({
     lang: prefs.lang,
+    engine: prefs.speechEngine,
+    promptHints,
     onInterim: setLocalInterim,
     onFinal: handleLocalFinal,
   });
+
+  const speechSupported =
+    isSpeechRecognitionSupported() ||
+    (prefs.speechEngine === 'auto' && speech.cloudAvailable);
 
   const handleNewRemoteCaption = useCallback(
     (caption: CaptionItem) => {
@@ -726,6 +739,10 @@ export function ReaderPage() {
           onChangeFontSize={prefs.setFontSize}
           lang={prefs.lang}
           onChangeLang={prefs.setLang}
+          speechEngine={prefs.speechEngine}
+          onChangeSpeechEngine={prefs.setSpeechEngine}
+          cloudAvailable={speech.cloudAvailable}
+          cloudProviders={speech.cloudProviders}
           theme={prefs.theme}
           onChangeTheme={prefs.setTheme}
           reduceTransparency={prefs.reduceTransparency}

@@ -1,5 +1,7 @@
 export type SpeechLang = 'en-GH' | 'en-US' | 'en-GB';
 
+export type SpeechEnginePreference = 'auto' | 'browser';
+
 export const SPEECH_LANG_LABELS: Record<SpeechLang, string> = {
   'en-GH': 'English (Ghana)',
   'en-US': 'English (US)',

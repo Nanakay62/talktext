@@ -46,7 +46,6 @@ export function JoinSpeakerPage() {
   const [turnNote, setTurnNote] = useState<string | null>(null);
 
   const room = useSpeakerRoom();
-  const speechSupported = isSpeechRecognitionSupported();
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -76,6 +75,7 @@ export function JoinSpeakerPage() {
 
   const speech = useSpeechRecognition({
     lang: prefs.lang,
+    engine: prefs.speechEngine,
     onInterim: (text) => {
       setLivePreview(text);
       room.broadcastInterim(text);
@@ -95,6 +95,10 @@ export function JoinSpeakerPage() {
       }
     },
   });
+
+  const speechSupported =
+    isSpeechRecognitionSupported() ||
+    (prefs.speechEngine === 'auto' && speech.cloudAvailable);
 
   const resetSilenceTimerRef = useRef<() => void>(() => {});
   resetSilenceTimerRef.current = () => {

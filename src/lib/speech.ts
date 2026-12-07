@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SpeechLang } from '../types/caption';
+import type { SpeechEnginePreference, SpeechLang } from '../types/caption';
+import {
+  checkCloudTranscribeStatus,
+  CloudSpeechController,
+  isCloudRecorderSupported,
+  type CloudTranscribeStatus,
+} from './cloudSpeech';
 import {
   getSpeechRecognitionCtor,
   isIOS,
@@ -464,54 +470,204 @@ export class SpeechController {
 
 export interface UseSpeechRecognitionOptions {
   lang: SpeechLang;
+  engine?: SpeechEnginePreference;
+  promptHints?: string;
   onInterim?: (text: string) => void;
   onFinal?: (text: string, lang: SpeechLang) => void;
 }
 
 export function useSpeechRecognition({
   lang,
+  engine = 'auto',
+  promptHints = '',
   onInterim,
   onFinal,
 }: UseSpeechRecognitionOptions) {
   const [state, setState] = useState<ControllerState>('idle');
   const [error, setError] = useState<SpeechErrorInfo | null>(null);
   const [restartCount, setRestartCount] = useState(0);
+  const [cloudStatus, setCloudStatus] = useState<CloudTranscribeStatus>({
+    available: false,
+    providers: [],
+  });
+  const [activeEngine, setActiveEngine] = useState<'cloud' | 'browser'>(
+    'browser'
+  );
 
   const onInterimRef = useRef(onInterim);
   const onFinalRef = useRef(onFinal);
   onInterimRef.current = onInterim;
   onFinalRef.current = onFinal;
 
-  const controllerRef = useRef<SpeechController | null>(null);
-  if (!controllerRef.current) {
-    controllerRef.current = new SpeechController({
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const promptHintsRef = useRef(promptHints);
+  promptHintsRef.current = promptHints;
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const cloudStatusRef = useRef(cloudStatus);
+  cloudStatusRef.current = cloudStatus;
+
+  const wantListeningRef = useRef(false);
+  const activeKindRef = useRef<'cloud' | 'browser' | null>(null);
+
+  const browserCtrlRef = useRef<SpeechController | null>(null);
+  if (!browserCtrlRef.current) {
+    browserCtrlRef.current = new SpeechController({
       lang,
-      onInterim: (text) => onInterimRef.current?.(text),
-      onFinal: (text, finalLang) => onFinalRef.current?.(text, finalLang),
-      onStateChange: setState,
-      onError: setError,
+      onInterim: (text) => {
+        if (activeKindRef.current === 'browser') {
+          onInterimRef.current?.(text);
+        }
+      },
+      onFinal: (text, finalLang) => {
+        if (activeKindRef.current === 'browser') {
+          onFinalRef.current?.(text, finalLang);
+        }
+      },
+      onStateChange: (nextState) => {
+        if (activeKindRef.current === 'browser') {
+          setState(nextState);
+        }
+      },
+      onError: (err) => {
+        if (activeKindRef.current === 'browser') {
+          setError(err);
+        }
+      },
       onRestartCount: setRestartCount,
     });
   }
 
+  const cloudCtrlRef = useRef<CloudSpeechController | null>(null);
+  const getCloudController = useCallback(() => {
+    if (!cloudCtrlRef.current) {
+      cloudCtrlRef.current = new CloudSpeechController({
+        lang: langRef.current,
+        promptHints: promptHintsRef.current,
+        onInterim: (text) => {
+          if (activeKindRef.current === 'cloud') {
+            onInterimRef.current?.(text);
+          }
+        },
+        onFinal: (text, finalLang) => {
+          if (activeKindRef.current === 'cloud') {
+            onFinalRef.current?.(text, finalLang);
+          }
+        },
+        onStateChange: (nextState) => {
+          if (activeKindRef.current === 'cloud') {
+            setState(nextState);
+          }
+        },
+        onError: (err) => {
+          if (activeKindRef.current === 'cloud') {
+            setError(err);
+          }
+        },
+        onFallbackToBrowser: () => {
+          if (activeKindRef.current !== 'cloud' || !wantListeningRef.current) {
+            return;
+          }
+          activeKindRef.current = 'browser';
+          setActiveEngine('browser');
+          setError(null);
+          browserCtrlRef.current?.start();
+        },
+      });
+    }
+    return cloudCtrlRef.current;
+  }, []);
+
   useEffect(() => {
-    controllerRef.current?.setLang(lang);
+    if (engine === 'browser' || !isCloudRecorderSupported()) {
+      return;
+    }
+    let cancelled = false;
+    void checkCloudTranscribeStatus().then((status) => {
+      if (!cancelled) {
+        setCloudStatus(status);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [engine]);
+
+  useEffect(() => {
+    browserCtrlRef.current?.setLang(lang);
+    cloudCtrlRef.current?.setLang(lang);
   }, [lang]);
 
   useEffect(() => {
-    const ctrl = controllerRef.current;
+    cloudCtrlRef.current?.setPromptHints(promptHints);
+  }, [promptHints]);
+
+  const prevEngineRef = useRef<SpeechEnginePreference>(engine);
+  useEffect(() => {
+    if (prevEngineRef.current === engine) return;
+    prevEngineRef.current = engine;
+    if (!wantListeningRef.current) return;
+
+    browserCtrlRef.current?.stop();
+    cloudCtrlRef.current?.stop();
+
+    const canUseCloud =
+      engine === 'auto' &&
+      cloudStatusRef.current.available &&
+      isCloudRecorderSupported() &&
+      (typeof navigator === 'undefined' || navigator.onLine);
+
+    if (canUseCloud) {
+      activeKindRef.current = 'cloud';
+      setActiveEngine('cloud');
+      getCloudController().start();
+    } else {
+      activeKindRef.current = 'browser';
+      setActiveEngine('browser');
+      browserCtrlRef.current?.start();
+    }
+  }, [engine, getCloudController]);
+
+  useEffect(() => {
+    const browserCtrl = browserCtrlRef.current;
     return () => {
-      ctrl?.dispose();
-      controllerRef.current = null;
+      wantListeningRef.current = false;
+      activeKindRef.current = null;
+      browserCtrl?.dispose();
+      browserCtrlRef.current = null;
+      cloudCtrlRef.current?.dispose();
+      cloudCtrlRef.current = null;
     };
   }, []);
 
   const start = useCallback(() => {
-    return controllerRef.current?.start() ?? false;
-  }, []);
+    wantListeningRef.current = true;
+    const canUseCloud =
+      engineRef.current === 'auto' &&
+      cloudStatusRef.current.available &&
+      isCloudRecorderSupported() &&
+      (typeof navigator === 'undefined' || navigator.onLine);
+
+    if (canUseCloud) {
+      browserCtrlRef.current?.stop();
+      activeKindRef.current = 'cloud';
+      setActiveEngine('cloud');
+      return getCloudController().start();
+    }
+
+    cloudCtrlRef.current?.stop();
+    activeKindRef.current = 'browser';
+    setActiveEngine('browser');
+    return browserCtrlRef.current?.start() ?? false;
+  }, [getCloudController]);
 
   const stop = useCallback(() => {
-    controllerRef.current?.stop();
+    wantListeningRef.current = false;
+    activeKindRef.current = null;
+    cloudCtrlRef.current?.stop();
+    browserCtrlRef.current?.stop();
+    setState('idle');
   }, []);
 
   const clearError = useCallback(() => {
@@ -522,6 +678,9 @@ export function useSpeechRecognition({
     state,
     error,
     restartCount,
+    cloudAvailable: cloudStatus.available,
+    cloudProviders: cloudStatus.providers,
+    activeEngine,
     start,
     stop,
     clearError,

@@ -8,6 +8,7 @@ import {
 import { parseWordFixesText, serializeWordFixes } from '../lib/localData';
 import {
   SPEECH_LANG_LABELS,
+  type SpeechEnginePreference,
   type SpeechLang,
   type ThemePreference,
   type WordFix,
@@ -28,6 +29,10 @@ interface SettingsSheetProps {
   onChangeFontSize: (size: number) => void;
   lang: SpeechLang;
   onChangeLang: (lang: SpeechLang) => void;
+  speechEngine: SpeechEnginePreference;
+  onChangeSpeechEngine: (next: SpeechEnginePreference) => void;
+  cloudAvailable: boolean;
+  cloudProviders: string[];
   theme: ThemePreference;
   onChangeTheme: (theme: ThemePreference) => void;
   reduceTransparency: boolean;
@@ -66,6 +71,10 @@ export function SettingsSheet({
   onChangeFontSize,
   lang,
   onChangeLang,
+  speechEngine,
+  onChangeSpeechEngine,
+  cloudAvailable,
+  cloudProviders,
   theme,
   onChangeTheme,
   reduceTransparency,
@@ -240,6 +249,41 @@ export function SettingsSheet({
               ))}
             </select>
           </label>
+        </div>
+
+        <div className="setting-group">
+          <strong>Caption engine</strong>
+          <div className="segmented" role="group" aria-label="Caption engine">
+            <button
+              type="button"
+              className={`btn-chip${
+                speechEngine === 'auto' ? ' btn-chip--active' : ''
+              }`}
+              onClick={() => onChangeSpeechEngine('auto')}
+              aria-pressed={speechEngine === 'auto'}
+            >
+              Auto (Whisper AI)
+            </button>
+            <button
+              type="button"
+              className={`btn-chip${
+                speechEngine === 'browser' ? ' btn-chip--active' : ''
+              }`}
+              onClick={() => onChangeSpeechEngine('browser')}
+              aria-pressed={speechEngine === 'browser'}
+            >
+              Browser only
+            </button>
+          </div>
+          <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+            {speechEngine === 'browser'
+              ? 'Using built-in device speech recognition.'
+              : cloudAvailable
+                ? `Whisper AI active (${cloudProviders
+                    .map((p) => (p === 'groq' ? 'Groq' : 'Cloudflare'))
+                    .join(' + ')}). Automatically falls back to browser offline.`
+                : 'Uses built-in browser speech until Groq or Cloudflare keys are added in Vercel.'}
+          </span>
         </div>
 
         <div className="setting-group">
