@@ -132,12 +132,12 @@ function extractCleanGroqText(data: GroqVerboseResponse): string {
 
 async function transcribeWithGroq(
   audioBlob: Blob,
+  filename: string,
   language: string,
   prompt: string,
   apiKey: string
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; message: string }> {
   const form = new FormData();
-  const filename = mimeToFilename(audioBlob.type || '');
   form.append('file', audioBlob, filename);
   form.append('model', 'whisper-large-v3-turbo');
   form.append('language', language);
@@ -165,14 +165,13 @@ async function transcribeWithGroq(
 }
 
 async function transcribeWithCloudflare(
-  audioBlob: Blob,
+  audioBuffer: ArrayBuffer,
   language: string,
   prompt: string,
   accountId: string,
   apiToken: string
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; message: string }> {
-  const buffer = await audioBlob.arrayBuffer();
-  const base64 = arrayBufferToBase64(buffer);
+  const base64 = arrayBufferToBase64(audioBuffer);
 
   const payload: Record<string, unknown> = {
     audio: base64,
@@ -231,17 +230,27 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const fileEntry = formData.get('file');
-  if (!(fileEntry instanceof Blob)) {
+  if (
+    !fileEntry ||
+    typeof fileEntry === 'string' ||
+    typeof fileEntry.arrayBuffer !== 'function'
+  ) {
     return jsonResponse({ error: 'Missing audio file.' }, 400);
   }
 
-  if (fileEntry.size <= 0) {
+  const audioBuffer = await fileEntry.arrayBuffer();
+  if (audioBuffer.byteLength <= 0) {
     return jsonResponse({ error: 'Audio file is empty.' }, 400);
   }
 
-  if (fileEntry.size > MAX_AUDIO_BYTES) {
+  if (audioBuffer.byteLength > MAX_AUDIO_BYTES) {
     return jsonResponse({ error: 'Audio chunk exceeds 5MB limit.' }, 413);
   }
+
+  const baseMime =
+    (fileEntry.type || 'audio/webm').split(';')[0]?.trim() || 'audio/webm';
+  const filename = mimeToFilename(fileEntry.type || baseMime);
+  const cleanBlob = new Blob([audioBuffer], { type: baseMime });
 
   const language = normalizeLanguageCode(formData.get('lang'));
   const rawPrompt = formData.get('prompt');
@@ -255,7 +264,8 @@ export async function POST(request: Request): Promise<Response> {
   if (groqKey) {
     try {
       const result = await transcribeWithGroq(
-        fileEntry,
+        cleanBlob,
+        filename,
         language,
         prompt,
         groqKey
@@ -275,7 +285,7 @@ export async function POST(request: Request): Promise<Response> {
   if (cfAccountId && cfToken) {
     try {
       const result = await transcribeWithCloudflare(
-        fileEntry,
+        audioBuffer,
         language,
         prompt,
         cfAccountId,

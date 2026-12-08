@@ -17,6 +17,18 @@ export interface CloudSpeechControllerOptions {
   onFallbackToBrowser?: (reason: string) => void;
 }
 
+interface ActiveSegment {
+  recorder: MediaRecorder;
+  chunks: BlobPart[];
+  shouldUpload: boolean;
+  heardSpeech: boolean;
+  speechStartMs: number;
+  lastSpeechMs: number;
+  segmentStartMs: number;
+  lang: SpeechLang;
+  mimeType: string;
+}
+
 const MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
   'audio/webm',
@@ -34,7 +46,7 @@ const WHISPER_TAG_ARTIFACT_RE =
   /\[(?:BLANK_AUDIO|INAUDIBLE|SILENCE|MUSIC|APPLAUSE|NOISE)\]|\((?:silence|inaudible|music|blank audio)\)/gi;
 
 const HALLUCINATION_ONLY_RE =
-  /^(?:thanks? for watching|thank you for watching|subtitles by|amara\.org|please subscribe|like and subscribe|thank you\.?|thanks\.?|bye\.?|you)[\s.!?,]*$/i;
+  /^(?:thanks? for watching|thank you for watching|subtitles by|amara\.org|please subscribe|like and subscribe)[\s.!?,]*$/i;
 
 let cachedStatus: CloudTranscribeStatus | null = null;
 let inFlightStatusPromise: Promise<CloudTranscribeStatus> | null = null;
@@ -108,6 +120,20 @@ export function pickBestAudioMimeType(): string {
   return '';
 }
 
+function uploadFilenameForMime(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) {
+    return 'speech.m4a';
+  }
+  if (lower.includes('ogg') || lower.includes('opus')) {
+    return 'speech.ogg';
+  }
+  if (lower.includes('wav')) {
+    return 'speech.wav';
+  }
+  return 'speech.webm';
+}
+
 export function cleanWhisperTranscript(text: string): string {
   const withoutTags = text
     .replace(WHISPER_TAG_ARTIFACT_RE, ' ')
@@ -146,17 +172,10 @@ export class CloudSpeechController {
   private analyser: AnalyserNode | null = null;
   private timeData: Uint8Array | null = null;
   private vadTimer: ReturnType<typeof setInterval> | null = null;
-  private activeRecorder: MediaRecorder | null = null;
-  private activeChunks: BlobPart[] = [];
+  private activeSegment: ActiveSegment | null = null;
   private mimeType = '';
 
-  private noiseFloor = 0.008;
-  private heardSpeech = false;
-  private speechStartMs = 0;
-  private lastSpeechMs = 0;
-  private segmentStartMs = 0;
-  private discardCurrentSegment = false;
-
+  private noiseFloor = 0.004;
   private uploadChain: Promise<void> = Promise.resolve();
   private consecutiveFailures = 0;
   private recentContext = '';
@@ -191,8 +210,27 @@ export class CloudSpeechController {
       return false;
     }
 
+    // Create & resume AudioContext synchronously inside the user tap/click gesture
+    if (!this.audioCtx) {
+      const AudioCtx = getAudioContextCtor();
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx();
+          this.audioCtx = ctx;
+          if (ctx.state === 'suspended') {
+            void ctx.resume().catch(() => {});
+          }
+        } catch {
+          this.audioCtx = null;
+        }
+      }
+    } else if (this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+
     this.wantListening = true;
     this.consecutiveFailures = 0;
+    this.noiseFloor = 0.004;
     this.onError?.(null);
     this.onStateChange?.('listening');
     void this.beginCapture();
@@ -233,18 +271,20 @@ export class CloudSpeechController {
       this.stream = stream;
       this.mimeType = pickBestAudioMimeType();
 
-      const AudioCtx = getAudioContextCtor();
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024;
-        source.connect(analyser);
-        this.audioCtx = ctx;
-        this.analyser = analyser;
-        this.timeData = new Uint8Array(analyser.fftSize);
-        if (ctx.state === 'suspended') {
-          void ctx.resume().catch(() => {});
+      if (this.audioCtx) {
+        try {
+          const source = this.audioCtx.createMediaStreamSource(stream);
+          const analyser = this.audioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          source.connect(analyser);
+          this.analyser = analyser;
+          this.timeData = new Uint8Array(analyser.fftSize);
+          if (this.audioCtx.state === 'suspended') {
+            void this.audioCtx.resume().catch(() => {});
+          }
+        } catch {
+          this.analyser = null;
+          this.timeData = null;
         }
       }
 
@@ -289,52 +329,55 @@ export class CloudSpeechController {
       ? new MediaRecorder(this.stream, options)
       : new MediaRecorder(this.stream);
 
-    this.activeRecorder = recorder;
-    this.activeChunks = [];
-    this.heardSpeech = false;
-    this.speechStartMs = 0;
-    this.lastSpeechMs = 0;
-    this.segmentStartMs = Date.now();
-    this.discardCurrentSegment = false;
+    const segment: ActiveSegment = {
+      recorder,
+      chunks: [],
+      shouldUpload: false,
+      heardSpeech: false,
+      speechStartMs: 0,
+      lastSpeechMs: 0,
+      segmentStartMs: Date.now(),
+      lang: this.lang,
+      mimeType: recorder.mimeType || this.mimeType || 'audio/webm',
+    };
 
-    const capturedLang = this.lang;
-    const recordedMime = recorder.mimeType || this.mimeType || 'audio/webm';
+    this.activeSegment = segment;
 
+    // Close over `segment` directly so async ondataavailable / onstop after rotation remain isolated
     recorder.ondataavailable = (ev: BlobEvent) => {
       if (ev.data && ev.data.size > 0) {
-        this.activeChunks.push(ev.data);
+        segment.chunks.push(ev.data);
       }
     };
 
     recorder.onstop = () => {
-      const shouldDiscard = this.discardCurrentSegment || !this.heardSpeech;
-      const chunks = this.activeChunks;
-      this.activeChunks = [];
+      const chunks = segment.chunks;
+      segment.chunks = [];
 
-      if (shouldDiscard || chunks.length === 0) {
+      if (!segment.shouldUpload || chunks.length === 0) {
         return;
       }
 
-      const blob = new Blob(chunks, { type: recordedMime });
+      const blob = new Blob(chunks, { type: segment.mimeType });
       if (blob.size < MIN_UPLOAD_BYTES) {
         return;
       }
 
-      this.enqueueUpload(blob, capturedLang);
+      this.enqueueUpload(blob, segment.lang, segment.mimeType);
     };
 
     recorder.start(250);
   }
 
-  private rotateRecorder(discard: boolean): void {
-    const current = this.activeRecorder;
-    this.activeRecorder = null;
+  private rotateRecorder(upload: boolean): void {
+    const prev = this.activeSegment;
+    this.activeSegment = null;
 
-    if (current) {
-      this.discardCurrentSegment = discard;
+    if (prev) {
+      prev.shouldUpload = upload && prev.heardSpeech;
       try {
-        if (current.state !== 'inactive') {
-          current.stop();
+        if (prev.recorder.state !== 'inactive') {
+          prev.recorder.stop();
         }
       } catch {
         // Ignore recorder stop errors
@@ -349,37 +392,45 @@ export class CloudSpeechController {
   private startVadLoop(): void {
     this.clearVadTimer();
     this.vadTimer = setInterval(() => {
-      if (!this.wantListening || this.disposed) return;
+      if (!this.wantListening || this.disposed || !this.activeSegment) return;
 
+      const segment = this.activeSegment;
       const now = Date.now();
       const rms = this.measureRms();
-      const threshold = Math.max(0.015, this.noiseFloor * 2.2);
+      const threshold = Math.max(0.008, this.noiseFloor * 2.0);
 
       if (rms >= threshold) {
-        if (!this.heardSpeech) {
-          this.heardSpeech = true;
-          this.speechStartMs = now;
+        if (!segment.heardSpeech) {
+          segment.heardSpeech = true;
+          segment.speechStartMs = now;
         }
-        this.lastSpeechMs = now;
+        segment.lastSpeechMs = now;
       } else {
-        this.noiseFloor = Math.min(0.03, this.noiseFloor * 0.96 + rms * 0.04);
+        this.noiseFloor = Math.min(0.025, this.noiseFloor * 0.96 + rms * 0.04);
       }
 
-      if (this.heardSpeech) {
-        const silentFor = now - this.lastSpeechMs;
-        const spokenFor = now - this.speechStartMs;
+      if (segment.heardSpeech) {
+        const silentFor = now - segment.lastSpeechMs;
+        const spokenFor = now - segment.speechStartMs;
         if (silentFor >= PAUSE_SILENCE_MS || spokenFor >= MAX_SPEECH_CHUNK_MS) {
-          this.rotateRecorder(false);
+          this.rotateRecorder(true);
         }
-      } else if (now - this.segmentStartMs >= SILENT_RESET_MS) {
-        this.rotateRecorder(true);
+      } else if (now - segment.segmentStartMs >= SILENT_RESET_MS) {
+        this.rotateRecorder(false);
       }
     }, VAD_INTERVAL_MS);
   }
 
   private measureRms(): number {
-    if (!this.analyser || !this.timeData) {
-      // Fallback when AudioContext is unavailable: assume speech is active every cycle
+    if (
+      !this.analyser ||
+      !this.timeData ||
+      this.audioCtx?.state !== 'running'
+    ) {
+      if (this.audioCtx?.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {});
+      }
+      // Fallback when AudioContext is unavailable or suspended so speech still uploads
       return 0.05;
     }
     this.analyser.getByteTimeDomainData(this.timeData);
@@ -391,9 +442,9 @@ export class CloudSpeechController {
     return Math.sqrt(sumSq / this.timeData.length);
   }
 
-  private enqueueUpload(blob: Blob, lang: SpeechLang): void {
+  private enqueueUpload(blob: Blob, lang: SpeechLang, mimeType: string): void {
     this.uploadChain = this.uploadChain.then(() =>
-      this.uploadSegment(blob, lang)
+      this.uploadSegment(blob, lang, mimeType)
     );
   }
 
@@ -408,7 +459,11 @@ export class CloudSpeechController {
     return parts.join(' ').trim().slice(0, 220);
   }
 
-  private async uploadSegment(blob: Blob, lang: SpeechLang): Promise<void> {
+  private async uploadSegment(
+    blob: Blob,
+    lang: SpeechLang,
+    mimeType: string
+  ): Promise<void> {
     if (this.disposed || !this.wantListening) return;
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -419,7 +474,8 @@ export class CloudSpeechController {
     this.onInterim?.('Transcribing…');
     try {
       const form = new FormData();
-      form.append('file', blob);
+      const filename = uploadFilenameForMime(blob.type || mimeType);
+      form.append('file', blob, filename);
       form.append('lang', lang);
       const prompt = this.buildPrompt();
       if (prompt) {
@@ -478,21 +534,21 @@ export class CloudSpeechController {
   private stopMediaResources(discardSegment: boolean): void {
     this.clearVadTimer();
 
-    const recorder = this.activeRecorder;
-    this.activeRecorder = null;
-    if (recorder) {
-      this.discardCurrentSegment = discardSegment;
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
+    const seg = this.activeSegment;
+    this.activeSegment = null;
+    if (seg) {
+      seg.shouldUpload = !discardSegment && seg.heardSpeech;
+      seg.recorder.ondataavailable = null;
+      seg.recorder.onstop = null;
+      seg.chunks = [];
       try {
-        if (recorder.state !== 'inactive') {
-          recorder.stop();
+        if (seg.recorder.state !== 'inactive') {
+          seg.recorder.stop();
         }
       } catch {
         // Ignore stop errors
       }
     }
-    this.activeChunks = [];
 
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
