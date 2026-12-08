@@ -37,8 +37,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function getConfiguredProviders(): Array<'groq' | 'cloudflare'> {
-  const providers: Array<'groq' | 'cloudflare'> = [];
+function getConfiguredProviders(): Array<'deepgram' | 'groq' | 'cloudflare'> {
+  const providers: Array<'deepgram' | 'groq' | 'cloudflare'> = [];
+  if (process.env.DEEPGRAM_API_KEY?.trim()) {
+    providers.push('deepgram');
+  }
   if (process.env.GROQ_API_KEY?.trim()) {
     providers.push('groq');
   }
@@ -135,11 +138,12 @@ async function transcribeWithGroq(
   filename: string,
   language: string,
   prompt: string,
-  apiKey: string
+  apiKey: string,
+  model: 'whisper-large-v3' | 'whisper-large-v3-turbo'
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; message: string }> {
   const form = new FormData();
   form.append('file', audioBlob, filename);
-  form.append('model', 'whisper-large-v3-turbo');
+  form.append('model', model);
   form.append('language', language);
   form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
@@ -204,15 +208,26 @@ async function transcribeWithCloudflare(
 
 export async function GET(): Promise<Response> {
   const providers = getConfiguredProviders();
+  const streamingAvailable = Boolean(process.env.DEEPGRAM_API_KEY?.trim());
+  const batchAvailable = Boolean(
+    process.env.GROQ_API_KEY?.trim() ||
+      (process.env.CLOUDFLARE_ACCOUNT_ID?.trim() &&
+        process.env.CLOUDFLARE_API_TOKEN?.trim())
+  );
   return jsonResponse({
     available: providers.length > 0,
     providers,
+    streamingAvailable,
+    batchAvailable,
   });
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const providers = getConfiguredProviders();
-  if (providers.length === 0) {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const cfToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+
+  if (!groqKey && !(cfAccountId && cfToken)) {
     return jsonResponse(
       {
         error: 'No transcription API configured',
@@ -260,28 +275,31 @@ export async function POST(request: Request): Promise<Response> {
   let lastStatus = 502;
   let lastError = 'Transcription failed.';
 
-  const groqKey = process.env.GROQ_API_KEY?.trim();
   if (groqKey) {
-    try {
-      const result = await transcribeWithGroq(
-        cleanBlob,
-        filename,
-        language,
-        prompt,
-        groqKey
-      );
-      if (result.ok) {
-        return jsonResponse({ text: result.text, provider: 'groq' });
+    for (const model of [
+      'whisper-large-v3',
+      'whisper-large-v3-turbo',
+    ] as const) {
+      try {
+        const result = await transcribeWithGroq(
+          cleanBlob,
+          filename,
+          language,
+          prompt,
+          groqKey,
+          model
+        );
+        if (result.ok) {
+          return jsonResponse({ text: result.text, provider: 'groq' });
+        }
+        lastStatus = result.status;
+        lastError = result.message;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Groq request error';
       }
-      lastStatus = result.status;
-      lastError = result.message;
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : 'Groq request error';
     }
   }
 
-  const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const cfToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
   if (cfAccountId && cfToken) {
     try {
       const result = await transcribeWithCloudflare(

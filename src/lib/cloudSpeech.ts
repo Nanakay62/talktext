@@ -5,6 +5,8 @@ import type { ControllerState, SpeechErrorInfo } from './speech';
 export interface CloudTranscribeStatus {
   available: boolean;
   providers: string[];
+  streamingAvailable: boolean;
+  batchAvailable: boolean;
 }
 
 export interface CloudSpeechControllerOptions {
@@ -69,26 +71,52 @@ export async function checkCloudTranscribeStatus(
   inFlightStatusPromise = (async () => {
     try {
       if (typeof fetch !== 'function') {
-        return { available: false, providers: [] };
+        return {
+          available: false,
+          providers: [],
+          streamingAvailable: false,
+          batchAvailable: false,
+        };
       }
       const res = await fetch('/api/transcribe', {
         method: 'GET',
         cache: 'no-store',
       });
       if (!res.ok) {
-        return { available: false, providers: [] };
+        return {
+          available: false,
+          providers: [],
+          streamingAvailable: false,
+          batchAvailable: false,
+        };
       }
       const data = (await res.json()) as Partial<CloudTranscribeStatus>;
+      const providers = Array.isArray(data?.providers)
+        ? data.providers.filter((p): p is string => typeof p === 'string')
+        : [];
+      const streamingAvailable =
+        typeof data?.streamingAvailable === 'boolean'
+          ? data.streamingAvailable
+          : providers.includes('deepgram');
+      const batchAvailable =
+        typeof data?.batchAvailable === 'boolean'
+          ? data.batchAvailable
+          : providers.some((p) => p === 'groq' || p === 'cloudflare');
       const status: CloudTranscribeStatus = {
         available: Boolean(data?.available),
-        providers: Array.isArray(data?.providers)
-          ? data.providers.filter((p): p is string => typeof p === 'string')
-          : [],
+        providers,
+        streamingAvailable,
+        batchAvailable,
       };
       cachedStatus = status;
       return status;
     } catch {
-      return { available: false, providers: [] };
+      return {
+        available: false,
+        providers: [],
+        streamingAvailable: false,
+        batchAvailable: false,
+      };
     } finally {
       inFlightStatusPromise = null;
     }

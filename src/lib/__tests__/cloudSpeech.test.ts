@@ -42,6 +42,8 @@ describe('cloudSpeech helpers', () => {
     expect(status1).toEqual({
       available: true,
       providers: ['groq', 'cloudflare'],
+      streamingAvailable: false,
+      batchAvailable: true,
     });
     expect(status2).toEqual(status1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -49,7 +51,12 @@ describe('cloudSpeech helpers', () => {
     resetCloudStatusCache();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     const errStatus = await checkCloudTranscribeStatus();
-    expect(errStatus).toEqual({ available: false, providers: [] });
+    expect(errStatus).toEqual({
+      available: false,
+      providers: [],
+      streamingAvailable: false,
+      batchAvailable: false,
+    });
   });
 
   it('cleans Whisper silence tags and hallucination phrases without dropping real speech', () => {

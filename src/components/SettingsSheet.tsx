@@ -262,7 +262,7 @@ export function SettingsSheet({
               onClick={() => onChangeSpeechEngine('auto')}
               aria-pressed={speechEngine === 'auto'}
             >
-              Auto (Whisper AI)
+              Auto (Live AI)
             </button>
             <button
               type="button"
@@ -279,10 +279,20 @@ export function SettingsSheet({
             {speechEngine === 'browser'
               ? 'Using built-in device speech recognition.'
               : cloudAvailable
-                ? `Whisper AI active (${cloudProviders
-                    .map((p) => (p === 'groq' ? 'Groq' : 'Cloudflare'))
-                    .join(' + ')}). Automatically falls back to browser offline.`
-                : 'Uses built-in browser speech until Groq or Cloudflare keys are added in Vercel.'}
+                ? `${cloudProviders.includes('deepgram') ? 'Live AI active' : 'Whisper AI active'} (${cloudProviders
+                    .map((p) =>
+                      p === 'deepgram'
+                        ? 'Deepgram Nova-3'
+                        : p === 'groq'
+                          ? 'Groq Whisper'
+                          : 'Cloudflare'
+                    )
+                    .join(' + ')}). ${
+                    cloudProviders.includes('deepgram')
+                      ? 'Words appear as you speak and fall back offline.'
+                      : 'Automatically falls back to browser offline.'
+                  }`
+                : 'Uses built-in browser speech until Deepgram, Groq, or Cloudflare keys are added in Vercel.'}
           </span>
         </div>
 

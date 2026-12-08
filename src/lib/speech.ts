@@ -7,6 +7,10 @@ import {
   type CloudTranscribeStatus,
 } from './cloudSpeech';
 import {
+  DeepgramSpeechController,
+  isDeepgramStreamingSupported,
+} from './deepgramSpeech';
+import {
   getSpeechRecognitionCtor,
   isIOS,
   isStandalonePWA,
@@ -489,10 +493,12 @@ export function useSpeechRecognition({
   const [cloudStatus, setCloudStatus] = useState<CloudTranscribeStatus>({
     available: false,
     providers: [],
+    streamingAvailable: false,
+    batchAvailable: false,
   });
-  const [activeEngine, setActiveEngine] = useState<'cloud' | 'browser'>(
-    'browser'
-  );
+  const [activeEngine, setActiveEngine] = useState<
+    'deepgram' | 'whisper' | 'browser'
+  >('browser');
 
   const onInterimRef = useRef(onInterim);
   const onFinalRef = useRef(onFinal);
@@ -509,7 +515,7 @@ export function useSpeechRecognition({
   cloudStatusRef.current = cloudStatus;
 
   const wantListeningRef = useRef(false);
-  const activeKindRef = useRef<'cloud' | 'browser' | null>(null);
+  const activeKindRef = useRef<'deepgram' | 'whisper' | 'browser' | null>(null);
 
   const browserCtrlRef = useRef<SpeechController | null>(null);
   if (!browserCtrlRef.current) {
@@ -539,34 +545,34 @@ export function useSpeechRecognition({
     });
   }
 
-  const cloudCtrlRef = useRef<CloudSpeechController | null>(null);
-  const getCloudController = useCallback(() => {
-    if (!cloudCtrlRef.current) {
-      cloudCtrlRef.current = new CloudSpeechController({
+  const whisperCtrlRef = useRef<CloudSpeechController | null>(null);
+  const getWhisperController = useCallback(() => {
+    if (!whisperCtrlRef.current) {
+      whisperCtrlRef.current = new CloudSpeechController({
         lang: langRef.current,
         promptHints: promptHintsRef.current,
         onInterim: (text) => {
-          if (activeKindRef.current === 'cloud') {
+          if (activeKindRef.current === 'whisper') {
             onInterimRef.current?.(text);
           }
         },
         onFinal: (text, finalLang) => {
-          if (activeKindRef.current === 'cloud') {
+          if (activeKindRef.current === 'whisper') {
             onFinalRef.current?.(text, finalLang);
           }
         },
         onStateChange: (nextState) => {
-          if (activeKindRef.current === 'cloud') {
+          if (activeKindRef.current === 'whisper') {
             setState(nextState);
           }
         },
         onError: (err) => {
-          if (activeKindRef.current === 'cloud') {
+          if (activeKindRef.current === 'whisper') {
             setError(err);
           }
         },
         onFallbackToBrowser: () => {
-          if (activeKindRef.current !== 'cloud' || !wantListeningRef.current) {
+          if (activeKindRef.current !== 'whisper' || !wantListeningRef.current) {
             return;
           }
           activeKindRef.current = 'browser';
@@ -576,11 +582,97 @@ export function useSpeechRecognition({
         },
       });
     }
-    return cloudCtrlRef.current;
+    return whisperCtrlRef.current;
   }, []);
 
+  const deepgramCtrlRef = useRef<DeepgramSpeechController | null>(null);
+  const getDeepgramController = useCallback(() => {
+    if (!deepgramCtrlRef.current) {
+      deepgramCtrlRef.current = new DeepgramSpeechController({
+        lang: langRef.current,
+        promptHints: promptHintsRef.current,
+        onInterim: (text) => {
+          if (activeKindRef.current === 'deepgram') {
+            onInterimRef.current?.(text);
+          }
+        },
+        onFinal: (text, finalLang) => {
+          if (activeKindRef.current === 'deepgram') {
+            onFinalRef.current?.(text, finalLang);
+          }
+        },
+        onStateChange: (nextState) => {
+          if (activeKindRef.current === 'deepgram') {
+            setState(nextState);
+          }
+        },
+        onError: (err) => {
+          if (activeKindRef.current === 'deepgram') {
+            setError(err);
+          }
+        },
+        onFallback: () => {
+          if (
+            activeKindRef.current !== 'deepgram' ||
+            !wantListeningRef.current
+          ) {
+            return;
+          }
+          setError(null);
+          const canUseWhisper =
+            cloudStatusRef.current.batchAvailable &&
+            isCloudRecorderSupported() &&
+            (typeof navigator === 'undefined' || navigator.onLine);
+          if (canUseWhisper) {
+            activeKindRef.current = 'whisper';
+            setActiveEngine('whisper');
+            getWhisperController().start();
+          } else {
+            activeKindRef.current = 'browser';
+            setActiveEngine('browser');
+            browserCtrlRef.current?.start();
+          }
+        },
+      });
+    }
+    return deepgramCtrlRef.current;
+  }, [getWhisperController]);
+
+  const startPreferredEngine = useCallback((): boolean => {
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+    if (engineRef.current === 'auto' && isOnline) {
+      if (
+        cloudStatusRef.current.streamingAvailable &&
+        isDeepgramStreamingSupported()
+      ) {
+        browserCtrlRef.current?.stop();
+        whisperCtrlRef.current?.stop();
+        activeKindRef.current = 'deepgram';
+        setActiveEngine('deepgram');
+        return getDeepgramController().start();
+      }
+
+      if (cloudStatusRef.current.batchAvailable && isCloudRecorderSupported()) {
+        browserCtrlRef.current?.stop();
+        deepgramCtrlRef.current?.stop();
+        activeKindRef.current = 'whisper';
+        setActiveEngine('whisper');
+        return getWhisperController().start();
+      }
+    }
+
+    deepgramCtrlRef.current?.stop();
+    whisperCtrlRef.current?.stop();
+    activeKindRef.current = 'browser';
+    setActiveEngine('browser');
+    return browserCtrlRef.current?.start() ?? false;
+  }, [getDeepgramController, getWhisperController]);
+
   useEffect(() => {
-    if (engine === 'browser' || !isCloudRecorderSupported()) {
+    if (
+      engine === 'browser' ||
+      (!isDeepgramStreamingSupported() && !isCloudRecorderSupported())
+    ) {
       return;
     }
     let cancelled = false;
@@ -596,11 +688,13 @@ export function useSpeechRecognition({
 
   useEffect(() => {
     browserCtrlRef.current?.setLang(lang);
-    cloudCtrlRef.current?.setLang(lang);
+    whisperCtrlRef.current?.setLang(lang);
+    deepgramCtrlRef.current?.setLang(lang);
   }, [lang]);
 
   useEffect(() => {
-    cloudCtrlRef.current?.setPromptHints(promptHints);
+    whisperCtrlRef.current?.setPromptHints(promptHints);
+    deepgramCtrlRef.current?.setPromptHints(promptHints);
   }, [promptHints]);
 
   const prevEngineRef = useRef<SpeechEnginePreference>(engine);
@@ -610,24 +704,10 @@ export function useSpeechRecognition({
     if (!wantListeningRef.current) return;
 
     browserCtrlRef.current?.stop();
-    cloudCtrlRef.current?.stop();
-
-    const canUseCloud =
-      engine === 'auto' &&
-      cloudStatusRef.current.available &&
-      isCloudRecorderSupported() &&
-      (typeof navigator === 'undefined' || navigator.onLine);
-
-    if (canUseCloud) {
-      activeKindRef.current = 'cloud';
-      setActiveEngine('cloud');
-      getCloudController().start();
-    } else {
-      activeKindRef.current = 'browser';
-      setActiveEngine('browser');
-      browserCtrlRef.current?.start();
-    }
-  }, [engine, getCloudController]);
+    whisperCtrlRef.current?.stop();
+    deepgramCtrlRef.current?.stop();
+    startPreferredEngine();
+  }, [engine, startPreferredEngine]);
 
   useEffect(() => {
     const browserCtrl = browserCtrlRef.current;
@@ -636,36 +716,23 @@ export function useSpeechRecognition({
       activeKindRef.current = null;
       browserCtrl?.dispose();
       browserCtrlRef.current = null;
-      cloudCtrlRef.current?.dispose();
-      cloudCtrlRef.current = null;
+      whisperCtrlRef.current?.dispose();
+      whisperCtrlRef.current = null;
+      deepgramCtrlRef.current?.dispose();
+      deepgramCtrlRef.current = null;
     };
   }, []);
 
   const start = useCallback(() => {
     wantListeningRef.current = true;
-    const canUseCloud =
-      engineRef.current === 'auto' &&
-      cloudStatusRef.current.available &&
-      isCloudRecorderSupported() &&
-      (typeof navigator === 'undefined' || navigator.onLine);
-
-    if (canUseCloud) {
-      browserCtrlRef.current?.stop();
-      activeKindRef.current = 'cloud';
-      setActiveEngine('cloud');
-      return getCloudController().start();
-    }
-
-    cloudCtrlRef.current?.stop();
-    activeKindRef.current = 'browser';
-    setActiveEngine('browser');
-    return browserCtrlRef.current?.start() ?? false;
-  }, [getCloudController]);
+    return startPreferredEngine();
+  }, [startPreferredEngine]);
 
   const stop = useCallback(() => {
     wantListeningRef.current = false;
     activeKindRef.current = null;
-    cloudCtrlRef.current?.stop();
+    deepgramCtrlRef.current?.stop();
+    whisperCtrlRef.current?.stop();
     browserCtrlRef.current?.stop();
     setState('idle');
   }, []);
