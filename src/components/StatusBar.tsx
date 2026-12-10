@@ -1,11 +1,12 @@
 import type { ConnectionState, ReaderMicStatus } from '../types/caption';
-import { SettingsIcon } from './Icons';
+import { HelpIcon, SettingsIcon } from './Icons';
 
 interface StatusBarProps {
   title?: string;
   micStatus: ReaderMicStatus;
   activeSpeakerName?: string | null;
   connectionState?: ConnectionState;
+  onOpenGuide?: () => void;
   onOpenSettings?: () => void;
   rightSlot?: React.ReactNode;
 }
@@ -38,6 +39,7 @@ export function StatusBar({
   micStatus,
   activeSpeakerName = null,
   connectionState = 'idle',
+  onOpenGuide,
   onOpenSettings,
   rightSlot,
 }: StatusBarProps) {
@@ -66,15 +68,29 @@ export function StatusBar({
           <div className="top-bar-right-slot glass-bar glass-bar--top">
             {rightSlot}
           </div>
-        ) : onOpenSettings ? (
-          <button
-            type="button"
-            className="icon-btn glass-bar glass-bar--top glass-circle"
-            onClick={onOpenSettings}
-            aria-label="Open settings"
-          >
-            <SettingsIcon />
-          </button>
+        ) : onOpenGuide || onOpenSettings ? (
+          <div className="top-bar-actions">
+            {onOpenGuide && (
+              <button
+                type="button"
+                className="icon-btn glass-bar glass-bar--top glass-circle"
+                onClick={onOpenGuide}
+                aria-label="Open user guide"
+              >
+                <HelpIcon />
+              </button>
+            )}
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="icon-btn glass-bar glass-bar--top glass-circle"
+                onClick={onOpenSettings}
+                aria-label="Open settings"
+              >
+                <SettingsIcon />
+              </button>
+            )}
+          </div>
         ) : null}
       </header>
     </div>

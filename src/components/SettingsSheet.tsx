@@ -17,6 +17,7 @@ import {
   CloseIcon,
   DownloadIcon,
   EditIcon,
+  HelpIcon,
   PlusIcon,
   TrashIcon,
   UploadIcon,
@@ -25,6 +26,7 @@ import {
 interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
+  onOpenGuide?: () => void;
   fontSize: number;
   onChangeFontSize: (size: number) => void;
   lang: SpeechLang;
@@ -67,6 +69,7 @@ type ConfirmKind =
 export function SettingsSheet({
   open,
   onClose,
+  onOpenGuide,
   fontSize,
   onChangeFontSize,
   lang,
@@ -196,6 +199,29 @@ export function SettingsSheet({
           </button>
         </div>
 
+        {onOpenGuide && (
+          <div className="setting-group">
+            <div className="setting-row">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <strong>User guide</strong>
+                <span
+                  style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}
+                >
+                  New here? Step-by-step guide in plain words.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-chip"
+                onClick={onOpenGuide}
+              >
+                <HelpIcon />
+                <span>Open guide</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="setting-group">
           <div className="setting-row">
             <strong>Text size</strong>
@@ -253,7 +279,11 @@ export function SettingsSheet({
 
         <div className="setting-group">
           <strong>Caption engine</strong>
-          <div className="segmented" role="group" aria-label="Caption engine">
+          <div
+            className="segmented segmented--two"
+            role="group"
+            aria-label="Caption engine"
+          >
             <button
               type="button"
               className={`btn-chip${

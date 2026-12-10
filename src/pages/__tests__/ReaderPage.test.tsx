@@ -245,4 +245,30 @@ describe('ReaderPage (Quick replies, Show, Name alert, Word fixes, Clear & Delet
     expect(localStorage.getItem('talktext_word_fixes')).toBe('[]');
     expect(localStorage.getItem('talktext_name_alert_names')).toBe('');
   });
+
+  it('opens the user guide from both the top-bar ? button and inside Settings', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <ReaderPage />
+      </MemoryRouter>
+    );
+
+    // Top-bar ? button opens User Guide
+    await user.click(screen.getByRole('button', { name: /Open user guide/i }));
+    expect(
+      screen.getByRole('dialog', { name: /User guide/i })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Got it$/i }));
+    expect(
+      screen.queryByRole('dialog', { name: /User guide/i })
+    ).not.toBeInTheDocument();
+
+    // Open guide button inside Settings also opens User Guide cleanly
+    await user.click(screen.getByRole('button', { name: /Open settings/i }));
+    await user.click(screen.getByRole('button', { name: /Open guide/i }));
+    expect(
+      screen.getByRole('dialog', { name: /User guide/i })
+    ).toBeInTheDocument();
+  });
 });

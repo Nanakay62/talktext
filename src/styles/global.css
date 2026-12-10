@@ -119,16 +119,22 @@ a:hover {
     var(--glass-shadow-top);
 }
 
-/* Sheets use clean solid surfaces so Liquid Glass stays on top & bottom bars only */
+/* Frosted Liquid Glass sheets */
 .glass-sheet {
-  background: var(--surface-solid);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--glass-shadow);
+  position: relative;
+  background: var(--glass-sheet-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid var(--glass-card-border);
+  box-shadow: inset 0 1.5px 2px var(--glass-highlight),
+    inset 0 -1.5px 3px var(--glass-inner-shade),
+    var(--glass-shadow);
 }
 
 /* Solid fallback when backdrop-filter is unsupported */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-bar {
+  .glass-bar,
+  .glass-sheet {
     background: var(--surface-solid);
     border: 1px solid var(--border-subtle);
     -webkit-backdrop-filter: none;
@@ -138,14 +144,27 @@ a:hover {
   .glass-bar::after {
     display: none;
   }
+  .setting-group,
+  .guide-card {
+    background: var(--surface-solid);
+    border-color: var(--border-subtle);
+  }
 }
 
 /* User accessibility setting: Reduce transparency */
-:root[data-reduce-transparency="true"] .glass-bar {
+:root[data-reduce-transparency="true"] .glass-bar,
+:root[data-reduce-transparency="true"] .glass-sheet {
   background: var(--surface-solid);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border: 1px solid var(--border-subtle);
+}
+
+:root[data-reduce-transparency="true"] .setting-group,
+:root[data-reduce-transparency="true"] .guide-card {
+  background: var(--surface-solid);
+  border-color: var(--border-subtle);
+  box-shadow: none;
 }
 
 :root[data-reduce-transparency="true"] .glass-bar::before,
@@ -197,11 +216,19 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: calc(100% - 58px);
   min-height: 48px;
   padding: 4px 8px 4px 16px;
   border-radius: var(--radius-pill);
+}
+
+.top-bar-actions {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
 }
 
 .top-bar-right-slot {
@@ -664,6 +691,13 @@ a:hover {
   gap: var(--space-2);
 }
 
+.sheet-header .icon-btn {
+  border-radius: var(--radius-pill);
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-card-border);
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+}
+
 .sheet-title {
   margin: 0;
   font-size: 1.25rem;
@@ -676,8 +710,10 @@ a:hover {
   gap: var(--space-1);
   padding: var(--space-2);
   border-radius: var(--radius-md);
-  background: var(--surface-solid);
-  border: 1px solid var(--border-subtle);
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-card-border);
+  box-shadow: inset 0 1px 1px var(--glass-highlight),
+    0 4px 14px rgba(15, 23, 42, 0.08);
 }
 
 .setting-row {
@@ -751,7 +787,28 @@ a:hover {
 .segmented {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-1);
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-track-bg);
+  border: 1px solid var(--glass-card-border);
+}
+
+.segmented--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.segmented .btn-chip {
+  min-height: 48px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.segmented .btn-chip--active {
+  background: var(--accent-fill);
+  color: var(--accent-fill-text);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.18);
 }
 
 .switch-btn {
@@ -1050,4 +1107,76 @@ a:hover {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* User Guide Sheet */
+.guide-intro {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-card-border);
+  box-shadow: inset 0 1px 1px var(--glass-highlight),
+    0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.guide-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guide-step-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  color: var(--accent-fill-text);
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+.guide-card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.guide-card-body {
+  margin: 0;
+  padding-left: 38px;
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.guide-tip {
+  padding: 12px var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--glass-track-bg);
+  border: 1px solid var(--glass-card-border);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
 }

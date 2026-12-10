@@ -15,6 +15,7 @@ import { SettingsSheet } from '../components/SettingsSheet';
 import { ShowSpeakerOverlay } from '../components/ShowSpeakerOverlay';
 import { StatusBar } from '../components/StatusBar';
 import { TypeReplySheet } from '../components/TypeReplySheet';
+import { UserGuideSheet } from '../components/UserGuideSheet';
 import { usePreferences } from '../hooks/usePreferences';
 import { useReaderRoom } from '../hooks/useReaderRoom';
 import {
@@ -79,6 +80,7 @@ export function ReaderPage() {
   const [typeDraft, setTypeDraft] = useState('');
   const [shownText, setShownText] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [nameAlertBanner, setNameAlertBanner] = useState(false);
   const [undoClearedCaptions, setUndoClearedCaptions] = useState<
@@ -499,6 +501,7 @@ export function ReaderPage() {
           micStatus={micStatus}
           activeSpeakerName={readerRoom.activeTurn?.speakerName ?? null}
           connectionState={readerRoom.connectionState}
+          onOpenGuide={() => setGuideOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
@@ -735,6 +738,10 @@ export function ReaderPage() {
         <SettingsSheet
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
+          onOpenGuide={() => {
+            setSettingsOpen(false);
+            setGuideOpen(true);
+          }}
           fontSize={prefs.fontSize}
           onChangeFontSize={prefs.setFontSize}
           lang={prefs.lang}
@@ -776,6 +783,8 @@ export function ReaderPage() {
           onEndTurn={() => void readerRoom.endCurrentTurn()}
           onEndRoom={() => void readerRoom.endActiveRoom()}
         />
+
+        <UserGuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
       </div>
     </div>
   );
